@@ -1,10 +1,10 @@
 // Screenshots a page at 1200x630 into its og.png. Needs `npm run dev` running.
-// Usage: npm run og -- <slug>   (no slug: the home page's /#card layout)
+// Usage: npm run og -- <slug>   (no slug: the home page). A page may lay itself out differently for the picture with #card:target.
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 
 const slug = process.argv[2] ?? "";
-const url = new URL(slug ? `/${slug}/` : "/#card", process.env.DEV_URL ?? "http://localhost:8787");
+const url = new URL(slug ? `/${slug}/#card` : "/#card", process.env.DEV_URL ?? "http://localhost:8787");
 const response = await fetch(url).catch(() => null);
 if (!response?.ok) {
   console.error(`${url} is not up. Start it with: npm run dev`);
