@@ -7,6 +7,7 @@
 <meta name="description" content="For fun.">
 <link rel="canonical" href="https://curtmadethis.fun/">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://curtmadethis.fun/">
 <meta property="og:title" content="Curt made this">
@@ -20,11 +21,11 @@
   nav { display: flex; justify-content: flex-end; gap: 22px; padding-top: 14px; }
   nav a { padding: 10px 0; }
   h1 { margin: clamp(28px, 5vw, 76px) 0 clamp(44px, 7vw, 108px) -.06em; font-size: 14.91vw; font-weight: 500; line-height: .9; letter-spacing: -.065em; white-space: nowrap; }
-  /* "4 fun": the 4 is cut out of the full stop, and the f of "fun" is exactly as tall as the stop.
+  /* "4 fun": the full stop is the favicon, a square with a 4 in it, and the f of "fun" is exactly as tall as the stop.
      1000 units = 1em, on the baseline, just after the stop. */
   h1 svg { width: .285em; height: .2em; overflow: visible; fill: currentColor; }
   h1 text { font-size: 189px; letter-spacing: -.03em; }
-  h1 .four { fill: #fff; font-size: 148px; font-weight: 700; letter-spacing: 0; text-anchor: middle; }
+  h1 .stop { color: transparent; }
   ol { list-style: none; margin: 0; padding: 0 0 clamp(72px, 12vw, 180px); display: grid; grid-template-columns: repeat(12, 1fr); gap: clamp(56px, 11vw, 170px) 0; align-items: end; }
   /* Uneven on purpose, repeating every three: wide left, small right, centred. */
   li:nth-child(3n + 1) { grid-column: 1 / span 7; }
@@ -60,7 +61,7 @@
   <a href="https://x.com/curtmadethis">X</a>
   <a href="https://github.com/Curt-Park">GitHub</a>
 </nav>
-<h1>Curt made this.<svg viewBox="0 800 285 200" role="img" aria-label="for fun"><text class="four" x="-75" y="985"> 4</text><text x="34" y="1000"> fun</text></svg></h1>
+<h1>Curt made this<span class="stop">.</span><svg viewBox="0 800 285 200" role="img" aria-label="for fun"><image href="/favicon.svg" preserveAspectRatio="none" x="-144" y="865" width="139" height="135"/><text x="34" y="1000"> fun</text></svg></h1>
 <ol>
   <!-- new projects go here -->
   <li><a href="/fly-cartpole/">
