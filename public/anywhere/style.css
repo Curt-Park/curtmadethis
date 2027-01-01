@@ -4,7 +4,11 @@ body { margin: 0; overflow: hidden; background: #0b1420; color: #111; font: 16px
 button, input { font: inherit; color: inherit; }
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
-#globe, #place { position: fixed; inset: 0; width: 100%; height: 100%; }
+#earth, #globe, #place { position: fixed; inset: 0; width: 100%; height: 100%; }
+#earth { background: #0b1420; } /* so that the whole window fades in, not only the picture */
+/* A picture of the globe, until the real one has its map. The globe is as large as the window allows, see `wholeGlobe`. */
+#dawn { position: fixed; left: 50%; top: 50%; translate: -50% -50%; width: min(115vw, 100vh); height: auto; pointer-events: none; transition: opacity .5s; }
+#dawn.gone { opacity: 0; }
 #globe .maplibregl-canvas { cursor: crosshair; }
 #place { opacity: 0; pointer-events: none; touch-action: none; }
 [data-view=place] #place { pointer-events: auto; cursor: grab; }
@@ -87,3 +91,21 @@ details p { margin: 10px 0 0; }
   .views button { height: 40px; }
 }
 @media (prefers-reduced-motion: reduce) { #pin::before { animation: none; } #title { transition: none; } #building { animation: none; } }
+
+@keyframes appear { from { opacity: 0; } }
+@keyframes vanish { to { opacity: 0; } }
+
+/* The cover on the home page opens into this page, and this page closes into it. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-view=globe] #earth, [data-view=place] #place { view-transition-name: cover; }
+  .bar { view-transition-name: bar; }
+  #clock { view-transition-name: clock; }
+  #camera { view-transition-name: camera; }
+  #title { view-transition-name: title; }
+  footer { view-transition-name: footer; }
+  ::view-transition-group(cover) { animation-duration: .65s; animation-timing-function: cubic-bezier(.3, .7, .1, 1); overflow: clip; background: #0b1420; }
+  ::view-transition-old(cover), ::view-transition-new(cover) { width: 100%; height: 100%; object-fit: cover; }
+  /* The globe fades in over the cover. The browser's own cross-fade would add the two up to white. */
+  ::view-transition-old(cover) { animation: vanish .15s .35s both; }
+  ::view-transition-new(cover) { animation: appear .5s both; }
+}

@@ -5,6 +5,8 @@ import { mapDistance, Place } from "./place.js";
 
 const $ = (id) => document.getElementById(id), { body } = document;
 const globe = makeGlobe($("globe")), ARRIVAL = { zoom: 16.1, pitch: 60, bearing: -24 };
+const dawn = $("dawn"), rise = () => { dawn.classList.add("gone"); setTimeout(() => dawn.remove(), 600); };
+if (location.hash) dawn.remove(); else { globe.once("idle", rise); globe.once("movestart", rise); setTimeout(rise, 8000); }
 let place, trip = 0, isMine = false, address = "", busy = false;
 
 const say = (text, seconds) => { $("message").textContent = text; clearTimeout(say.timer); if (seconds) say.timer = setTimeout(() => say(""), seconds * 1000); };

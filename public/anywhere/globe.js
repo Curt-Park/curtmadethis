@@ -45,14 +45,13 @@ export function makeGlobe(container) {
   const wholeGlobe = () => Math.log2((Math.min(innerWidth * 1.15, innerHeight) * 0.8 * Math.PI) / 512); // fills most of the window
   const map = new WebMap({ container, style, center: [20, 24], zoom: wholeGlobe(), minZoom: 0.5, maxPitch: 70, attributionControl: false, fadeDuration: 150, dragRotate: true });
   const still = matchMedia("(prefers-reduced-motion: reduce)");
-  let spinning = !still.matches, last = 0;
+  let spinning = !still.matches, last = 0; map.once("idle", () => requestAnimationFrame(spin));
   const spin = (now) => { // turns slowly until somebody touches it
     if (!spinning) return;
-    if (last && map.loaded() !== null) { const { lng, lat } = map.getCenter(); map.jumpTo({ center: [lng + Math.min(now - last, 50) * 0.0018, lat] }); }
+    if (last) { const { lng, lat } = map.getCenter(); map.jumpTo({ center: [lng + Math.min(now - last, 50) * 0.0018, lat] }); }
     last = now;
     requestAnimationFrame(spin);
   };
-  requestAnimationFrame(spin);
   const stop = () => { spinning = false; };
   for (const event of ["pointerdown", "wheel"]) map.getContainer().addEventListener(event, stop, { passive: true });
   return Object.assign(map, { rest: stop, wholeGlobe });
