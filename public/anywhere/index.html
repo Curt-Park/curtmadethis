@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Anywhere</title>
+<meta name="description" content="Pick any place on Earth and see it built in 3D.">
+<link rel="canonical" href="https://curtmadethis.fun/anywhere/">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://curtmadethis.fun/anywhere/">
+<meta property="og:title" content="Anywhere">
+<meta property="og:description" content="Pick any place on Earth and see it built in 3D.">
+<meta property="og:image" content="https://curtmadethis.fun/anywhere/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:site" content="@curtmadethis">
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<link rel="stylesheet" href="style.css">
+<link rel="modulepreload" href="vendor/three.js">
+<link rel="modulepreload" href="vendor/maplibre-gl.mjs">
+</head>
+<body data-view="globe">
+<h1 class="unseen">Pick any place on Earth and see it built in 3D</h1>
+<div id="globe"></div>
+<canvas id="place" aria-label="3D view of the chosen place"></canvas>
+
+<div class="bar">
+  <button id="back" type="button">Globe</button>
+  <form id="search" role="search">
+    <input id="query" type="search" placeholder="Search a place" aria-label="Search a place" autocomplete="off" enterkeyhint="search">
+    <ul id="results"></ul>
+  </form>
+  <button id="here" type="button">My location</button>
+</div>
+<div id="building" role="status" hidden>
+  <canvas id="town" width="240" height="200" aria-hidden="true"></canvas>
+  <p>Building this place…</p>
+</div>
+<p id="message" role="status"></p>
+<div id="camera" role="group" aria-label="Camera">
+  <div id="stick" tabindex="0" role="application" aria-label="Turn and tilt the camera with the arrow keys" title="Drag to turn and tilt. Or drag the view with the right mouse button, or press the arrow keys."><i></i></div>
+  <div class="views">
+    <button type="button" data-angle="top">Top</button>
+    <button type="button" data-angle="tilted">Tilted</button>
+    <button type="button" data-angle="street">Street</button>
+  </div>
+</div>
+<div id="clock" role="group" aria-label="Time of day">
+  <input id="hour" type="range" min="0" max="24" step="0.05" value="15.5" aria-label="Time of day">
+  <output id="time" for="hour">15:30</output>
+</div>
+<h2 id="title"></h2>
+<div id="pin" hidden></div>
+<footer>
+  <a href="/">Curt made this</a>
+  <details>
+    <summary>Data</summary>
+    <p>Map and buildings © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, <a href="https://openfreemap.org">OpenFreeMap</a>, © <a href="https://www.openmaptiles.org/">OpenMapTiles</a>, <a href="https://docs.overturemaps.org/attribution/">Overture Maps Foundation</a>. Terrain: <a href="https://mapterhorn.com/attribution">Mapterhorn</a>. Average building heights: <a href="https://human-settlement.emergency.copernicus.eu/">GHS-BUILT-H, European Commission JRC</a> (CC BY 4.0). Colors of land and roofs: contains modified <a href="https://sentinels.copernicus.eu/">Copernicus Sentinel-2</a> data of the last summer, by <a href="https://element84.com/earth-search/">Earth Search</a>; and, where a country shares them, aerial photos: <a href="https://geoservices.ign.fr/">IGN France</a> (Etalab 2.0), <a href="https://pnoa.ign.es/">PNOA, IGN España</a> (CC BY 4.0 scne.es), <a href="https://www.pdok.nl/">Beeldmateriaal / PDOK</a> (CC BY 4.0), <a href="https://www.swisstopo.admin.ch/">© swisstopo</a>, <a href="https://basemap.at/">basemap.at</a> (CC BY 4.0), <a href="https://geodaten.bayern.de/">Bayerische Vermessungsverwaltung</a> (CC BY 4.0), <a href="https://www.berlin.de/sen/sbw/stadtdaten/geoportal/">Geoportal Berlin</a> (dl-de/zero-2-0), <a href="https://geoportal.cuzk.cz/">ČÚZK</a> (CC BY 4.0), <a href="https://geoportaal.maaamet.ee/">Estonian Land Board</a>, <a href="https://www.vlaanderen.be/digitaal-vlaanderen">Digitaal Vlaanderen</a>, <a href="https://act.public.lu/">ACT Luxembourg</a> (CC0), <a href="https://maps.gsi.go.jp/development/ichiran.html">GSI Japan</a>, <a href="https://www.usgs.gov/programs/national-geospatial-program/national-map">USGS The National Map</a>, <a href="https://gis.ny.gov/">New York City Orthos</a>, <a href="https://portal.csdi.gov.hk/">Lands Department, Hong Kong SAR</a>, <a href="https://maps.six.nsw.gov.au/">Spatial Services NSW</a> (CC BY 4.0), <a href="https://qldglobe.information.qld.gov.au/">State of Queensland</a> (CC BY 4.0). Search: <a href="https://photon.komoot.io">Photon</a>. Globe relief: Natural Earth.</p>
+    <p>Footprints, streets and terrain are real. Where nobody recorded a height it is estimated. The colors of land, water and roofs, and where it is green, were measured from above. Walls, windows, the shape of each tree, and every car, boat and person are invented; so are some houses where the map has gaps.</p>
+    <p>Your location stays in this browser. Only the map squares around it (about 2 km wide) are requested from the map services.</p>
+  </details>
+</footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>

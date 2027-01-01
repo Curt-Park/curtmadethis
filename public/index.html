@@ -34,8 +34,8 @@
   a { color: inherit; text-decoration: none; }
   li a { display: block; }
   .cover { display: block; overflow: hidden; }
-  .cover :is(img, canvas) { display: block; width: 100%; height: auto; transition: transform .6s cubic-bezier(.2, .8, .2, 1); }
-  li a:hover :is(img, canvas) { transform: scale(1.035); }
+  .cover :is(img, canvas, video) { display: block; width: 100%; height: auto; transition: transform .6s cubic-bezier(.2, .8, .2, 1); }
+  li a:hover :is(img, canvas, video) { transform: scale(1.035); }
   .line { display: flex; gap: 0 1.6em; padding-top: 12px; }
   .line b { font-weight: 500; margin-right: .3em; }
   .line, nav a:hover { color: #6b6b6b; }
@@ -49,11 +49,11 @@
   }
   /* /#card is the 1200 x 630 picture shown when the link is shared (npm run og). */
   #card:target { width: 1200px; height: 630px; overflow: hidden; padding: 0 0 0 44px; display: flex; align-items: center; }
-  #card:target :is(nav, .line, .soon) { display: none; }
+  #card:target :is(nav, .line, li + li) { display: none; }
   #card:target h1 { flex: 0 0 436px; margin: 0; font-size: 172px; white-space: normal; }
   #card:target ol { display: block; padding: 0; }
   #card:target .cover img { width: auto; height: 630px; max-width: none; }
-  @media (prefers-reduced-motion: reduce) { .cover :is(img, canvas) { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { .cover :is(img, canvas, video) { transition: none; } }
 </style>
 </head>
 <body id="card">
@@ -64,19 +64,30 @@
 <h1>Curt made this<span class="stop">.</span><svg viewBox="0 800 285 200" role="img" aria-label="for fun"><image href="/favicon.svg" preserveAspectRatio="none" x="-144" y="865" width="139" height="135"/><text x="34" y="1000"> fun</text></svg></h1>
 <ol>
   <!-- new projects go here -->
+  <li><a href="/anywhere/">
+    <span class="cover"><img data-film="covers/anywhere/film.mp4" src="covers/anywhere/still.webp" width="1600" height="1200" alt=""></span>
+    <span class="line"><span>01</span><span><b>Anywhere</b> Pick any place on Earth and see it built in 3D</span></span>
+  </a></li>
   <li><a href="/fly-cartpole/">
     <span class="cover"><img data-live="./fly-cartpole/cartpole.js" src="covers/fly-cartpole/still.webp" width="1600" height="1200" alt=""></span>
-    <span class="line"><span>01</span><span><b>Fly CartPole</b> A real fly brain circuit, balancing a pole</span></span>
+    <span class="line"><span>02</span><span><b>Fly CartPole</b> A real fly brain circuit, balancing a pole</span></span>
   </a></li>
   <li class="soon">
     <span class="cover"><img src="covers/coming-soon.webp" width="900" height="900" alt=""></span>
-    <span class="line"><span>02</span><span><b>Coming soon</b></span></span>
+    <span class="line"><span>03</span><span><b>Coming soon</b></span></span>
   </li>
 </ol>
 <script type="module">
   import { goLive } from "/covers/live.js";
   if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
+  {
     for (const picture of document.querySelectorAll("img[data-live]")) goLive(picture);
+    for (const picture of document.querySelectorAll("img[data-film]")) { // what the project itself looks like, filmed by scripts/covers/anywhere.mjs
+      const film = Object.assign(document.createElement("video"), { src: picture.dataset.film, poster: picture.src, width: picture.width, height: picture.height, muted: true, loop: true, playsInline: true });
+      film.addEventListener("canplay", () => picture.isConnected && picture.replaceWith(film), { once: true });
+      new IntersectionObserver(([{ isIntersecting }]) => { isIntersecting ? film.play().catch(() => {}) : film.pause(); }).observe(picture.parentElement);
+    }
+  }
 </script>
 </body>
 </html>
