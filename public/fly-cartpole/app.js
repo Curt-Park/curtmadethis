@@ -78,7 +78,7 @@ let resizing;
 addEventListener("resize", () => { clearTimeout(resizing); resizing = setTimeout(layout, 150); });
 
 if (location.hash === "#card") {
-  // the still picture is the share card
+  still.src = "/covers/fly-cartpole/still.webp"; // the share card shows a hit
 } else if (layout()) {
   requestAnimationFrame(tick);
   world.wake(await loadFly());

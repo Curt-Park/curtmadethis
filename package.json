@@ -6,6 +6,7 @@
     "dev": "wrangler dev",
     "new": "node scripts/new.mjs",
     "og": "node scripts/og.mjs",
+    "first": "node scripts/fly-cartpole-first.mjs",
     "check": "node scripts/check.mjs",
     "deploy": "npm run check && wrangler deploy"
   },

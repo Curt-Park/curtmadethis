@@ -19,7 +19,12 @@
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; overflow: hidden; }
   body { background: #f8f8f6; color: #000; font: 16px/1.4 "Helvetica Neue", Helvetica, Arial, sans-serif; cursor: pointer; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
-  canvas, img { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  #paper { position: fixed; inset: 0; overflow: hidden; background: #f8f8f6; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  /* The first drawing of the game, shown until the game runs: same scale and same ground as layout() in app.js. */
+  img { position: absolute; left: 50%; translate: -50%; top: min(0px, 7.11% - 44px); height: 100%; }
+  @media (max-aspect-ratio: 128/100) { img { top: calc(max(62.6vw, 66%) - 67.65vw); height: 78.26vw; } }
+  #paper:target ~ * { display: none; } /* npm run first */
   header, footer { position: fixed; left: 0; right: 0; z-index: 1; display: flex; justify-content: space-between; gap: 0 24px; padding: 14px 2.8vw; pointer-events: none; }
   header { top: 0; flex-wrap: wrap; }
   header p { flex-basis: 100%; }
@@ -35,15 +40,14 @@
   nav { display: flex; gap: 22px; white-space: nowrap; }
   nav a { padding: 10px 0; }
   /* /fly-cartpole/#card is the 1200 x 630 picture shown when the link is shared (npm run og). */
-  #card:target img { left: auto; right: -110px; width: auto; }
+  #card:target img { left: auto; right: -110px; top: 0; height: 100%; translate: none; }
   #card:target :is(nav, footer, b) { display: none; }
-  #card:target { background: #fff; }
+  #card:target, #card:target #paper { background: #fff; }
   #card:target header { padding: 0 0 0 44px; top: 150px; flex-direction: column; }
   #card:target h1 { font-size: 104px; line-height: .92; letter-spacing: -.06em; width: 400px; }
   #card:target p { font-size: 27px; line-height: 1.25; margin-top: 22px; max-width: 330px; flex-basis: auto; }
   @media (max-width: 640px) { header, footer { padding-inline: 16px; } }
   /* The cover on the home page opens into this page: the same drawing, grown to the size of the window. */
-  #paper { position: fixed; inset: 0; }
   @media (prefers-reduced-motion: no-preference) {
     @view-transition { navigation: auto; }
     #paper { view-transition-name: cover; }
@@ -53,9 +57,15 @@
     ::view-transition-old(cover), ::view-transition-new(cover) { width: 100%; height: 100%; object-fit: contain; animation-duration: .45s; }
   }
 </style>
+<link rel="modulepreload" href="crayon.js">
+<link rel="modulepreload" href="draw.js">
+<link rel="modulepreload" href="fly.js">
+<link rel="modulepreload" href="hand.js">
+<link rel="modulepreload" href="things.js">
+<link rel="modulepreload" href="world.js">
 </head>
 <body id="card">
-<div id="paper"><img src="/covers/fly-cartpole/still.webp" alt="A crayon drawing of a fly on a cart, balancing a pole"></div>
+<div id="paper"><img src="first.webp" alt="A crayon drawing of a fly on a cart, balancing a pole"></div>
 <header>
   <h1>Fly CartPole</h1>
   <nav><a href="/">Curt made this</a><a href="https://github.com/Curt-Park/fly-cartpole">GitHub</a></nav>
