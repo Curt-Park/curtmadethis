@@ -24,15 +24,13 @@ const page = readFileSync("_template/index.html", "utf8").replace(/{{(\w+)}}/g, 
 mkdirSync(projectDir);
 writeFileSync(`${projectDir}/index.html`, page);
 
-const count = (home.match(/<li>/g) ?? []).length + 1; // the "soon" entry has a class, so it is not counted
+const count = (home.match(/<li>/g) ?? []).length + 1;
 const twoDigits = (value) => String(value).padStart(2, "0");
 const entry = `${marker}
   <li><a href="/${slug}/">
     <span class="cover"><img src="/${slug}/og.png" width="1200" height="630" alt=""></span>
     <span class="line"><span>${twoDigits(count)}</span><span><b>${values.TITLE}</b> ${values.PITCH}</span></span>
   </a></li>`;
-writeFileSync("public/index.html", home
-  .replace(marker, () => entry)
-  .replace(/(<li class="soon">[^]*?<span class="line"><span>)\d+/, `$1${twoDigits(count + 1)}`));
+writeFileSync("public/index.html", home.replace(marker, () => entry));
 
 console.log(`Created ${projectDir}. When it looks right: npm run og -- ${slug}`);
