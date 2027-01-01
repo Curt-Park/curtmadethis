@@ -1,4 +1,4 @@
-// Draws the icons that are pictures: the .ico and home-screen icon from favicon.svg, and Fly CartPole's fly in the site's crayon.
+// Draws the icons that are pictures: the .ico and home-screen icon from favicon.svg, the home-screen icon of Anywhere from its own, and Fly CartPole's fly in the site's crayon.
 // Needs `npm run dev` running and `npm i --no-save puppeteer-core`.
 import { writeFileSync } from "node:fs";
 import puppeteer from "puppeteer-core";
@@ -22,6 +22,9 @@ const icons = await page.evaluate(async () => {
   const four = new Image();
   four.width = four.height = 512; four.src = "/favicon.svg";
   await four.decode();
+  const earth = new Image();
+  earth.width = earth.height = 512; earth.src = "/anywhere/favicon.svg";
+  await earth.decode();
 
   const { crayonSheet } = await import("/fly-cartpole/crayon.js");
   const { TAU, fill, hand, loose, ring, smooth } = await import("/fly-cartpole/hand.js");
@@ -54,7 +57,7 @@ const icons = await page.evaluate(async () => {
   pen.putImageData(image, 0, 0);
   pen.fillStyle = "#fff"; // a glint, so the two eyes stay eyes at 16 px
   for (const x of [19, 73]) { pen.beginPath(); pen.ellipse(x * 7.68, 35 * 7.68, 5 * 7.68, 6.5 * 7.68, 0.3, 0, TAU); pen.fill(); }
-  return { ico: png(four, 48), touch: png(four, 180), fly: png(fly, 192), flyTouch: png(fly, 180, { paper: "#fff", pad: 0.12 }) };
+  return { ico: png(four, 48), touch: png(four, 180), fly: png(fly, 192), flyTouch: png(fly, 180, { paper: "#fff", pad: 0.12 }), earthTouch: png(earth, 180, { paper: "#fff", pad: 0.1 }) };
 });
 await browser.close();
 
@@ -62,6 +65,7 @@ const save = (file, bytes) => writeFileSync(`public/${file}`, bytes);
 save("apple-touch-icon.png", Buffer.from(icons.touch, "base64"));
 save("fly-cartpole/favicon.png", Buffer.from(icons.fly, "base64"));
 save("fly-cartpole/apple-touch-icon.png", Buffer.from(icons.flyTouch, "base64"));
+save("anywhere/apple-touch-icon.png", Buffer.from(icons.earthTouch, "base64"));
 // An .ico may simply wrap a PNG: a 6-byte header, one 16-byte entry, then the picture.
 const picture = Buffer.from(icons.ico, "base64"), header = Buffer.alloc(22);
 header.writeUInt16LE(1, 2); header.writeUInt16LE(1, 4);
