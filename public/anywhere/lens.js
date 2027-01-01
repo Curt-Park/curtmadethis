@@ -81,7 +81,14 @@ export class Lens {
     Object.assign(this.gather, { defines: { COUNT: rich ? 60 : 36, STEP: rich ? "1.0" : "1.68" } });
     this.settle = screen(`uniform sampler2D light; uniform vec2 pixel;
       void main() { vec4 c = vec4(0.); for (int i = 0; i < 4; i++) c += texture2D(light, at + (vec2(float(i % 2), float(i / 2)) - .5) * pixel * 1.2); gl_FragColor = c / 4.; }`, { light: { value: this.blurs[1].texture }, pixel: { value: new Vector2() } });
-    this.develop = screen(`uniform sampler2D light, soft, g0, g1, g2, g3, g4; uniform float rich, time, exposure, toy;
+    // What an eye does in the shade: a picture that is dark as a whole is exposed longer, by day. One dot holds the exposure and follows slowly.
+    this.meters = [target(HalfFloatType, null, NearestFilter), target(HalfFloatType, null, NearestFilter)];
+    this.meter = screen(`uniform sampler2D light, before; uniform float pace, dusk, toy;
+      void main() { float sum = 0.;
+        for (int i = 0; i < 12; i++) for (int j = 0; j < 8; j++) sum += log2(.004 + dot(min(texture2D(light, (vec2(float(i), float(j)) + .5) / vec2(12., 8.)).rgb, 4.), vec3(.3, .55, .15)));
+        float wish = mix(clamp(pow(.105 / exp2(sum / 96.), .75), 1., 2.2), 1., max(dusk, 1. - toy));
+        gl_FragColor = vec4(mix(texture2D(before, vec2(.5)).r, wish, pace), exp2(sum / 96.), 0., 1.); }`, { light: { value: this.print.texture }, before: { value: null }, pace: { value: 1 }, toy: { value: 1 }, dusk: DUSK });
+    this.develop = screen(`uniform sampler2D eye, light, soft, g0, g1, g2, g3, g4; uniform float rich, time, exposure, toy;
       vec3 agx(vec3 c) {
         c = mat3(.842479, .0423282, .0423757, .0784336, .8784686, .0784336, .0792237, .0791661, .879143) * c;
         c = (clamp(log2(max(c, 1e-6)), -12.47393, 4.026069) + 12.47393) / 16.5; vec3 x2 = c * c, x4 = x2 * x2;
@@ -93,13 +100,13 @@ export class Lens {
         vec3 c = texture2D(light, at).rgb;
         if (toy > 0.) { vec4 s = texture2D(soft, at); c = mix(c, s.rgb, s.a * min(1., toy * 3.)); }
         if (rich > 0.) c += (texture2D(g0, at).rgb + texture2D(g1, at).rgb + texture2D(g2, at).rgb * 1.2 + texture2D(g3, at).rgb * 1.3 + texture2D(g4, at).rgb * 1.4) * .055;
-        c *= exposure * (1. + .1 * toy) * mix(vec3(1.), vec3(1.012, 1., .985), toy);
+        c *= texture2D(eye, vec2(.5)).r * exposure * (1. + .1 * toy) * mix(vec3(1.), vec3(1.012, 1., .985), toy);
         vec2 off = at - .5; c *= 1. - dot(off, off) * .2;
         c = agx(c);
         c = mix(c, c * c * (3. - 2. * c), .62 + .1 * toy);
         c += (fract(sin(dot(gl_FragCoord.xy + fract(time) * 61., vec2(12.9898, 78.233))) * 43758.5453) - .5) * .018;
         gl_FragColor = vec4(c, 1.);
-      }`, { light: { value: this.print.texture }, soft: { value: this.blurs[2].texture }, rich: { value: rich ? 1 : 0 }, time: { value: 0 }, exposure: { value: 1.55 }, toy: { value: 0 }, ...Object.fromEntries(this.glare.map(({ texture }, i) => [`g${i}`, { value: texture }])) });
+      }`, { eye: { value: null }, light: { value: this.print.texture }, soft: { value: this.blurs[2].texture }, rich: { value: rich ? 1 : 0 }, time: { value: 0 }, exposure: { value: 1.55 }, toy: { value: 0 }, ...Object.fromEntries(this.glare.map(({ texture }, i) => [`g${i}`, { value: texture }])) });
     this.plate = new Mesh(new PlaneGeometry(2, 2), this.develop);
     this.plate.frustumCulled = false;
     this.stage = new Scene().add(this.plate);
@@ -144,6 +151,14 @@ export class Lens {
     spot.value.copy(focus).applyMatrix4(camera.matrixWorldInverse);
     facing.value.set(-back.x, 0, -back.z).normalize().transformDirection(camera.matrixWorldInverse);
     this.pass(compose, this.print);
+    const [before, after] = this.meters, passed = time - (this.seenAt ?? -9);
+    this.seenAt = time;
+    this.meter.uniforms.before.value = before.texture;
+    this.meter.uniforms.pace.value = passed < 0 || passed > 1 ? 1 : 1 - Math.exp(-passed * 1.6);
+    this.meter.uniforms.toy.value = toy;
+    this.pass(this.meter, after);
+    this.meters.reverse();
+    develop.uniforms.eye.value = after.texture;
     if (toy > 0) {
       half.uniforms.pixel.value.set(1 / size.x, 1 / size.y);
       gather.uniforms.pixel.value.set(2 / size.x, 2 / size.y);

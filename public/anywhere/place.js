@@ -4,6 +4,7 @@ import {
   PCFShadowMap, PerspectiveCamera, PointLight, PMREMGenerator, Scene, SphereGeometry, Spherical, SRGBColorSpace, Texture, Vector3, Vector4, WebGLRenderer,
 } from "./vendor/three.js";
 import { AFTERNOON, lightAt, sunAt } from "./daylight.js";
+import { Bounce, GROUND } from "./bounce.js";
 import { Forest } from "./forest.js";
 import { keepsLeft, Life } from "./life.js";
 import { Lens } from "./lens.js";
@@ -45,6 +46,8 @@ export class Place extends EventTarget {
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.setScalar(this.quality.shadow);
     this.scene.add(this.sky, this.sun, this.sun.target);
+    this.sun.layers.enable(GROUND);
+    this.bounce = new Bounce(this.renderer, this.scene);
     this.controls = new MapControls(this.camera, canvas);
     Object.assign(this.controls, { enableDamping: true, dampingFactor: 0.09, maxPolarAngle: 1.5, minDistance: 25, maxDistance: 7000, zoomToCursor: true, rotateSpeed: 0.6, enabled: false });
     this.wish = 1; // the tilt the visitor wants; near the map the view turns to look straight down
@@ -145,6 +148,7 @@ export class Place extends EventTarget {
     this.tiles.clear();
     this.life.clear();
     this.forest.clear();
+    this.bounce.forget();
     this.far = null; this.heights = null; this.settled = false; this.closeKey = null; this.closeBusy = false;
     this.close.area.value.w = 0;
   }
@@ -202,6 +206,7 @@ export class Place extends EventTarget {
       piece.position.set(x + cx * step, 0, z + cy * step);
       piece.visible = !this.tiles.get(piece.name)?.group;
       piece.receiveShadow = true;
+      piece.layers.enable(GROUND);
       if (!i) piece.userData = { textures, own: true };
       this.far.add(piece);
     }
@@ -236,6 +241,7 @@ export class Place extends EventTarget {
     const [land, cover] = textures, sight = above && { image: picture(above.image, true, 16), tint: picture(above.tint, false, 1), dark: above.dark, area: new Vector4(left, top, 1 / this.size, 0.92), ...this.nearer }; if (sight) textures.push(sight.image, sight.tint);
     const ground = new Mesh(this.landscape(left, top, this.size, 96), groundMaterial(land, cover, this.time, this.close, this.climate, this.rise, this.snowLine, sight || undefined));
     ground.receiveShadow = ground.castShadow = true;
+    ground.layers.enable(GROUND);
     ground.userData = { textures, own: true };
     group.add(ground);
     const { material, depth } = buildingMaterials(clock, this.rise, this.time, sight || undefined)
@@ -430,7 +436,9 @@ export class Place extends EventTarget {
       if (until) mesh.visible = away < until;
       if (lods) { const level = reaches.findIndex((reach) => away < reach); mesh.geometry = lods[level < 0 ? lods.length - 1 : level]; }
     }
+    const isRelit = this.renderer.shadowMap.needsUpdate;
     this.lens.shoot(this.scene, this.camera, { air: 0.000013 * (1 - smooth(away * 1.6)), time: this.time.value, focus: this.controls.target, toy: 1 - smooth(away * 1.8) });
+    if (this.rise.value > 0) this.bounce.update(this.controls.target, this.distance, isRelit);
     this.shown = Math.min(1, this.shown + step / 0.9);
     this.opacity = smooth(this.shown) * (1 - smooth((away - 0.35) / 0.65));
     this.renderer.domElement.style.opacity = this.opacity;

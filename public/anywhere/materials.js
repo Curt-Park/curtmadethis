@@ -5,7 +5,9 @@ import { BackSide, Color, DoubleSide, MeshDepthMaterial, MeshStandardMaterial, R
 export const SUN = new Vector3(-0.6, 0.6, 0.47).normalize(), LIGHT = SUN.clone();
 /** What time it is: 0 bright day, 1 the blue hour after sunset. Every look reads it. */
 export const DUSK = { value: 0 }, NIGHT = { value: 0 };
-const SKYWARD = { sun: { value: SUN }, light: { value: LIGHT }, dusk: DUSK, night: NIGHT };
+/** The sunlit ground, photographed from above (see `bounce.js`). bounceArea: left, top, 1 / size, whether there is a photo; posing: 1 while the photo is taken. */
+export const BOUNCE = { bounce: { value: null }, bounceArea: { value: new Vector4(0, 0, 1, 0) }, posing: { value: 0 } };
+const SKYWARD = { sun: { value: SUN }, light: { value: LIGHT }, dusk: DUSK, night: NIGHT, ...BOUNCE };
 
 export const NOISE = `
 float hash21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -39,6 +41,19 @@ const swap = (source, pairs) => pairs.reduce((text, [chunk, code]) => {
   if (!text.includes(`#include <${chunk}>`)) throw new Error(`three.js has no <${chunk}> here`);
   return text.replace(`#include <${chunk}>`, () => code.replace("$", `#include <${chunk}>`));
 }, source);
+/** Light from the ground, for everything that stands on it. `high`: metres above the ground; the higher up, the wider the piece of ground that counts. `inner`: light from all sides, such as the light that wanders about in a crown of leaves. */
+const FROM_GROUND = `
+uniform sampler2D bounce; uniform vec4 bounceArea;
+vec3 fromGround(vec3 view, vec3 n, float high, float inner) {
+  if (bounceArea.w < .5) return vec3(.15, .14, .12) * (.5 - .5 * n.y + inner);
+  vec3 p = cameraPosition + (vec4(-view, 0.) * viewMatrix).xyz; vec2 at = (p.xz - bounceArea.xy) * bounceArea.z, rim = min(at, 1. - at);
+  float around = 3. + min(high, 60.) * .8;
+  vec4 light = mix(textureLod(bounce, vec2(.5), 9.), textureLod(bounce, at + n.xz * around * bounceArea.z, log2(around * bounceArea.z * 512.)), smoothstep(0., .08, min(rim.x, rim.y)));
+  vec3 color = light.rgb / max(light.a, .05); // alpha: how much of it is open ground, not the floor of a house
+  return mix(color, vec3(dot(color, vec3(.3, .55, .15))), .35) * (.5 - .5 * n.y + inner) * 1.8; // more than it is, as the lens darkens all that is near the ground
+}
+`;
+const LIT_BELOW = (high, inner) => `$\n reflectedLight.indirectDiffuse += material.diffuseColor * fromGround(vViewPosition, inverseTransformDirection(normal, viewMatrix), ${high}, ${inner});`;
 const into = (source, declarations, first = "") => source.replace("void main() {", () => `${declarations}\nvoid main() {${first}`);
 
 // Everything grows out of the ground, starting at the chosen point. `clock` runs per tile; `rise` sinks it all again on the way up to the map.
@@ -258,7 +273,7 @@ uniform sampler2D above, tint, nearer; uniform vec4 aboveArea, nearerArea; unifo
 vec4 photo(vec2 p) {
   vec2 at = (p - aboveArea.xy) * aboveArea.z, q = (p - nearerArea.xy) * nearerArea.z, dx = dFdx(p), dy = dFdy(p), edge = min(q, 1. - q);
   vec3 c = textureGrad(above, at, dx * aboveArea.z, dy * aboveArea.z).rgb;
-  float close = nearerArea.w * smoothstep(0., .03, min(edge.x, edge.y)); if (close > 0.) c = mix(c, textureGrad(nearer, q, dx * nearerArea.z, dy * nearerArea.z).rgb, close);
+  float close = nearerArea.w * smoothstep(0., .03, min(edge.x, edge.y)); if (close > 0.) { vec4 sharp = textureGrad(nearer, q, dx * nearerArea.z, dy * nearerArea.z); c = mix(c, sharp.rgb / max(sharp.a, .01), close * step(.98, sharp.a)); } // a piece that did not arrive is clear
   vec2 t = clamp(at, .007, .993); vec3 k = textureLod(tint, vec2(t.x * .5, t.y), 0.).rgb; float usual = textureLod(tint, vec2(.5 + t.x * .5, t.y), 0.).r; usual = usual * usual * .5;
   c = max(c - aboveDark, 0.) * k * k * 5.; float light = dot(c, vec3(.3, .6, .1)), shade = clamp(1.1 - light / (usual * .55 + 1e-4), 0., .85);
   c = mix(c, light * vec3(1.02, 1., .94), shade); c.g = max(c.g, .95 * min(c.r, c.b));
@@ -275,7 +290,7 @@ export function buildingMaterials(clock, rise, time, above = NOTHING) {
       attribute vec3 info; attribute vec4 look; varying vec3 vPlace; varying vec2 vGrid; varying vec3 vLook; varying float vRise; flat varying float vStyle; flat varying float vSeed;`,
       "vGrid = uv; vLook = look.rgb / 255.; vStyle = look.a; vRise = info.x; vSeed = info.z;"),
     [["begin_vertex", `$\n transformed.y -= max(info.x, 0.) * (1. - grown(info.y));\n vPlace = (modelMatrix * vec4(transformed, 1.)).xyz;`]]);
-    shader.fragmentShader = swap(into(shader.fragmentShader, `${NOISE}${SKY}${CLOUDS}
+    shader.fragmentShader = swap(into(shader.fragmentShader, `${NOISE}${SKY}${CLOUDS}${FROM_GROUND}
       varying vec3 vPlace; varying vec2 vGrid; varying vec3 vLook; varying float vRise; flat varying float vStyle; flat varying float vSeed; float glassy = 0., polish = 0.; vec3 glow = vec3(0.); ${PHOTO}${FACADE}${TIMBER}${PLACES}`), [
       ["color_fragment", `
         // at the rim of a triangle the colour can lie outside its range, and a power of less than nothing would flash up
@@ -325,6 +340,7 @@ export function buildingMaterials(clock, rise, time, above = NOTHING) {
       ["roughnessmap_fragment", "$\n roughnessFactor = mix(mix(roughnessFactor, .14, glassy), .66, polish);"],
       ["metalnessmap_fragment", "$\n metalnessFactor = polish * .22;"],
       ["emissivemap_fragment", "$\n totalEmissiveRadiance += glow;"],
+      ["lights_fragment_end", LIT_BELOW("max(vRise, 0.)", ".15")],
     ]);
   }, "anywhere-building");
   const depth = patch(new MeshDepthMaterial({ depthPacking: RGBADepthPacking, side: DoubleSide }), (shader) => {
@@ -343,7 +359,7 @@ export function standingMaterials(clock, rise) {
     Object.assign(shader.uniforms, { clock, rise });
     if (shader.fragmentShader.includes("#include <emissivemap_fragment>")) { // the glass of street lamps carries the code 8 and shines after dark
       shader.vertexShader = into(shader.vertexShader, "varying float vBulb;", "vBulb = step(7., color.r);");
-      shader.fragmentShader = swap(into(shader.fragmentShader, "uniform float dusk; varying float vBulb;"), [["emissivemap_fragment", "$\n totalEmissiveRadiance += vBulb * dusk * vec3(9., 6.6, 4.);"]]);
+      shader.fragmentShader = swap(into(shader.fragmentShader, `uniform float dusk; varying float vBulb; ${FROM_GROUND}`), [["lights_fragment_end", LIT_BELOW("1.", ".1")], ["emissivemap_fragment", "$\n totalEmissiveRadiance += vBulb * dusk * vec3(9., 6.6, 4.);"]]);
     }
     if (shader.vertexShader.includes("#include <color_vertex>")) shader.vertexShader = swap(shader.vertexShader, OWN);
     shader.vertexShader = swap(into(shader.vertexShader, `${GROW} attribute float delay;`), [["begin_vertex", "$\n transformed *= grown(delay + .35);"]]);
@@ -362,7 +378,7 @@ export function leafMaterials({ clock, rise, time, hollow, lucid }, [picture, tu
   };
   const material = patch(new MeshStandardMaterial({ vertexColors: true, roughness: 0.92, map: picture, side: DoubleSide, alphaToCoverage: true, alphaTest: 0.4 }), (shader) => {
     grow(true)(shader);
-    shader.fragmentShader = swap(into(shader.fragmentShader, "uniform sampler2D turns; float isLeaf = 0.;"), [
+    shader.fragmentShader = swap(into(shader.fragmentShader, `uniform sampler2D turns; float isLeaf = 0.; ${FROM_GROUND}`), [
       ["alphatest_fragment", `
         isLeaf = step(.5, vMapUv.y); float texel = max(length(dFdx(vMapUv)), length(dFdy(vMapUv))) * 1448.;
         float cover = diffuseColor.a * (1. + .3 * max(0., log2(max(texel, 1e-3)))); // keeps far crowns full
@@ -372,7 +388,7 @@ export function leafMaterials({ clock, rise, time, hollow, lucid }, [picture, tu
         normal = normalize(vNormal);
         vec3 lean = texture2D(turns, vMapUv).xyz * 2. - 1.; float fine = 1. - smoothstep(1.5, 7., texel);
         normal = normalize(normal + lean.x * fine * vec3(.75, 0., 0.) + lean.y * fine * vec3(0., .75, 0.));`],
-      ["lights_fragment_end", "$\n reflectedLight.directDiffuse *= mix(1., .74, isLeaf); reflectedLight.directDiffuse += isLeaf * diffuseColor.rgb * vec3(1.05, 1.15, .5) * .32 * (.25 + max(0., dot(-normal, directionalLights[0].direction))) * vColor.g;"], // light through the leaves
+      ["lights_fragment_end", LIT_BELOW("6.", ".55 * isLeaf") + "\n reflectedLight.indirectDiffuse *= 1. + .5 * isLeaf; reflectedLight.directDiffuse *= mix(1., .74, isLeaf); reflectedLight.directDiffuse += isLeaf * diffuseColor.rgb * vec3(1.05, 1.15, .5) * .6 * (.25 + max(0., dot(-normal, directionalLights[0].direction))) * vColor.g;"], // light through the leaves
     ]).replace("#include <color_fragment>", "#include <color_fragment>\n if (vMapUv.y < .5) diffuseColor.rgb = texture2D(map, vMapUv).rgb * dot(vColor.rgb, vec3(.33)) * vec3(1.9, 1.75, 1.6);"); // wood and stone keep their own colour
   }, "anywhere-leaves");
   return { material, depth: patch(new MeshDepthMaterial({ depthPacking: RGBADepthPacking, map: picture, alphaTest: 0.35, side: DoubleSide }), grow(false), "anywhere-leaves-depth") };
@@ -386,7 +402,7 @@ export function groundMaterial(image, mask, time, close, climate, rise, snowLine
     Object.assign(shader.uniforms, { mask: { value: mask }, time, rise, climate: { value: climate }, snowLine: { value: snowLine }, seen: SEEN, closeImage: close.image, closeMask: close.mask, closeArea: close.area, ...seenFrom(above) });
     shader.vertexShader = swap(into(shader.vertexShader, "varying vec3 vPlace;"), [["project_vertex", "$\n vPlace = (modelMatrix * vec4(transformed, 1.)).xyz;"]]);
     shader.fragmentShader = swap(into(shader.fragmentShader, `${NOISE}${SKY}${CLOUDS}${PHOTO}
-      uniform sampler2D mask, closeImage, closeMask; uniform vec4 closeArea; uniform int climate; uniform float snowLine, seen; varying vec3 vPlace; float wet = 0., relief = 0., bumpy = 0.;
+      uniform sampler2D mask, closeImage, closeMask; uniform vec4 closeArea; uniform int climate; uniform float snowLine, seen, posing; varying vec3 vPlace; float wet = 0., relief = 0., bumpy = 0.;
       float swell(vec2 p) { return fbm(p * .07 + time * vec2(.1, .04)) * .8 + noise2(p * .33 - time * vec2(.09, .2)) * .26 + noise2(p * 1.1 + time * .4) * .1 + noise2(p * 2.9 - time * .7) * .035; }`), [
       ["map_fragment", `
         vec3 land = texture2D(map, vMapUv).rgb; vec4 what = texture2D(mask, vMapUv);
@@ -463,6 +479,7 @@ export function groundMaterial(image, mask, time, close, climate, rise, snowLine
           normal = normalize(normal + (viewMatrix * vec4(normalize(abs(det) * up - slope) - up, 0.)).xyz);
         }`],
       ["emissivemap_fragment", "$\n totalEmissiveRadiance += bump + dusk * rise * diffuseColor.rgb * vec3(.92, .68, .46) * (town * .42 + paved * .3) * (.25 + 1.1 * noise2(vPlace.xz * .045 + 3.)); // street lamps"],
+      ["dithering_fragment", "$\n if (posing > .5) gl_FragColor *= 1. - step(.02, what.r) * step(what.r, .1) * step(.9, what.b); // the floors of houses"],
     ]);
   }, "anywhere-ground");
 }
@@ -483,7 +500,8 @@ export const movingMaterial = () => patch(new MeshStandardMaterial({ vertexColor
       if (limb.y != 0.) objectNormal.xy = upper * lower * objectNormal.xy;`],
     ["begin_vertex", "$\n if (limb.y != 0.) { vec2 joint = vec2(0., fold); transformed.xy = joint + lower * (transformed.xy - joint); joint = vec2(0., limb.x); transformed.xy = joint + upper * (transformed.xy - joint); }"],
   ]);
-  shader.fragmentShader = swap(into(shader.fragmentShader, `${SKY} varying float vSeen; varying float vShine; varying vec3 vLit;`), [
+  shader.fragmentShader = swap(into(shader.fragmentShader, `${SKY}${FROM_GROUND} varying float vSeen; varying float vShine; varying vec3 vLit;`), [
+    ["lights_fragment_end", LIT_BELOW("1.", ".1")],
     ["clipping_planes_fragment", "$\n if (vSeen < .99 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) > vSeen) discard;"],
     ["roughnessmap_fragment", "$\n roughnessFactor = mix(.9, .22, vShine);"],
     ["emissivemap_fragment", `$
@@ -533,7 +551,7 @@ export function skyMaterial(time, below = 0) {
         }
         color += mix(vec3(1., .9, .7), vec3(1., .45, .16), dusk) * 30. * smoothstep(.99985, .99995, dot(d, sun)) * (1. - below) * smoothstep(-.03, .0, d.y);
         if (night > 0. && below < .5 && d.y > 0.) { vec3 q = d * 210., cell = floor(q); float star = hash21(cell.xy + cell.z * 17.3); color += step(.9965, star) * smoothstep(.5, .12, length(fract(q) - .5)) * night * smoothstep(.02, .25, d.y) * vec3(.8, .88, 1.) * (.5 + 1.6 * fract(star * 7919.)); }
-        if (d.y < 0.) color = mix(skyLight(vec3(d.x, 0., d.z)), mix(vec3(.2, .19, .16), vec3(.11, .085, .075), dusk), clamp(-d.y * 5., 0., 1.) * below);
+        if (d.y < 0.) color = mix(skyLight(vec3(d.x, 0., d.z)), vec3(.03), clamp(-d.y * 5., 0., 1.) * below); // the ground is not lit by a mere guess, see bounce.js
         color = mix(color, vec3(dot(color, vec3(.3, .55, .15))), below * .65); // eyes and cameras get used to blue shade
         gl_FragColor = vec4(color, 1.);
       }`,
@@ -546,7 +564,7 @@ export function signMaterial(picture, ads, { clock, rise, time }) {
   return patch(new MeshStandardMaterial({ map: picture, roughness: 0.42, side: DoubleSide }), (shader) => {
     Object.assign(shader.uniforms, { ads, clock, rise, time });
     shader.vertexShader = swap(into(shader.vertexShader, `${GROW} attribute vec4 info; attribute float height; varying vec3 vShow; varying vec3 vPlace;`, "vShow = info.xyz;"), [["begin_vertex", "$\n transformed.y -= max(height, 0.) * (1. - grown(info.w));\n vPlace = (modelMatrix * vec4(transformed, 1.)).xyz;"]]);
-    shader.fragmentShader = swap(into(shader.fragmentShader, `${NOISE} uniform sampler2D ads; uniform float time, dusk; varying vec3 vShow; varying vec3 vPlace; vec3 lit = vec3(0.);
+    shader.fragmentShader = swap(into(shader.fragmentShader, `${NOISE}${FROM_GROUND} uniform sampler2D ads; uniform float time, dusk; varying vec3 vShow; varying vec3 vPlace; vec3 lit = vec3(0.);
       vec3 poster(float n, vec2 uv, vec2 dx, vec2 dy) { n = mod(n, 16.); return textureGrad(ads, (vec2(mod(n, 4.), floor(n / 4.)) + clamp(uv, .006, .994)) * .25, dx * .25, dy * .25).rgb; }
       vec2 fit(vec2 uv, float shape) { return shape > 1.3333 ? vec2(uv.x, .5 + (uv.y - .5) * 1.3333 / shape) : vec2(.5 + (uv.x - .5) * shape / 1.3333, uv.y); } // cut, not squeezed`), [
       ["map_fragment", `
@@ -564,6 +582,7 @@ export function signMaterial(picture, ads, { clock, rise, time }) {
         } else { float rows = max(1., floor(.95 / vShow.z)); vec2 piece = vec2(at.x, fract(at.y * rows)); show = poster(vShow.y + floor(at.y * rows) * 5., fit(piece, vShow.z * rows), dx, dy * vec2(1., rows)); /* a tall banner holds several pictures */ lit = show * (.05 + .95 * dusk) * (.8 + .35 * smoothstep(0., .5, at.y)); } // posters are lit from their lower edge
         diffuseColor.rgb = show * (what > .5 && what < 1.5 ? .12 : .8);`],
       ["emissivemap_fragment", "$\n totalEmissiveRadiance += lit;"],
+      ["lights_fragment_end", LIT_BELOW("1.", ".1")],
     ]);
   }, "anywhere-sign");
 }

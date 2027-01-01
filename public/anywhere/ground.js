@@ -216,8 +216,9 @@ export function paintMask(context, tiles, view, buildings = true, built = null, 
       context.fillRect(-w / 2 / unit, -d / 2 / unit, w / unit, d / unit);
       context.restore();
     }
-    context.fillStyle = "#00f";
+    context.fillStyle = "#0c00ff"; // a trace of red: the floor of a house
     if (buildings && footprints) context.fill(footprints);
+    context.fillStyle = "#00f";
     if (raised && venues) context.fill(venues);
   });
 }
