@@ -41,3 +41,8 @@ test("viewpoints that name the height last are turned upright, others stay", asy
   const { upright } = await import("./study.js"), good = [{ photo: 1, eye: [32, 2.5, 32], at: [0, 13, 0], wide: 60 }, { photo: 2, eye: [-40, -12, -90], at: [0, 10, 0], wide: 60 }];
   assert.deepEqual(upright(good), good); assert.deepEqual(upright([{ photo: 2, eye: [-98, -117, 3.8], at: [-85, -101, 8] }, { photo: 1, eye: [-95, -8, 7], at: [-20, 80, 12] }]).map(({ eye, at }) => [eye, at]), [[[-98, 3.8, -117], [-85, 8, -101]], [[-95, 7, -8], [-20, 12, 80]]]); assert.deepEqual(upright(), []);
 });
+test("of several changes those that fit are made, and the others are named", async () => {
+  const { amend } = await import("./agent.js"), code = "const a = 1;\n  const b = f(2);\nfor (;;) {}\nfor (;;) {}\n";
+  assert.deepEqual(amend(code, [{ old: "a = 1", new: "a = $&5" }, { old: "const b =\n f(2);", new: "const b = g(3);" }]), { code: "const a = $&5;\n  const b = g(3);\nfor (;;) {}\nfor (;;) {}\n", missed: [] });
+  const { code: next, missed } = amend(code, [{ old: "a = 1", new: "a = 2" }, { old: "for (;;)", new: "x" }, { old: "nothing", new: "x" }, { old: "", new: "x" }]); assert.equal(next, code.replace("a = 1", "a = 2")); assert.equal(missed.length, 3); assert.match(missed[0], /2 times/);
+});

@@ -17,6 +17,15 @@ const MODEL = "anthropic/claude-sonnet-5.6", PRICES = { [MODEL]: [2, 10, 0.2], "
 const guide = readFileSync(new URL("./guide.md", import.meta.url), "utf8");
 const TASKS = { replace: "Task: build anew. The old building has made room.", add: "Task: add. Everything around stays as it is." };
 
+/** Makes the changes that fit, each in one place only. Where only the spaces differ, it still fits. */
+export function amend(code, edits) {
+  const missed = []; for (const edit of edits) {
+    const say = (count) => missed.push(`- this occurs ${count} times, not once: ${edit.old.slice(0, 120)}`), count = edit.old ? code.split(edit.old).length - 1 : 0; if (count === 1) { code = code.replace(edit.old, () => edit.new); continue; } if (count) { say(count); continue; }
+    const loose = edit.old.trim().split(/\s+/).map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+"), found = loose ? [...code.matchAll(new RegExp(loose, "g"))] : []; if (found.length !== 1) { say(found.length); continue; }
+    code = code.slice(0, found[0].index) + edit.new.trim() + code.slice(found[0].index + found[0][0].length);
+  } return { code, missed };
+}
+
 /** Where its own picture is taken from: what is long, such as a castle or a greenhouse, from its broad side, and as near as the wide picture allows. */
 export function portrait(site, { mesh, box: { low, high } }, front, fit, aspect = 1.9, steep = null) {
   const k = Math.cos((site.lat * Math.PI) / 180) * 111320, ring = site.rings[0].map(([lon, lat]) => [(lon - site.lon) * k, (site.lat - lat) * 110574]), mean = [0, 1].map((i) => ring.reduce((sum, p) => sum + p[i], 0) / ring.length);
@@ -44,9 +53,9 @@ export function facing({ positions: p, looks, index }) {
  * `site`: what is meant (survey.js). `wish`: the visitor's words. `subject`: words to search photographs with.
  * `emit(kind, value)` tells what happens: "plan", "work", "mesh" ({ mesh, standing, rough }), "sketched", "score", "picture" (a JPEG), "done".
 * `own`: a picture that the visitor added, { data, ratio }. `before`: what the visitor wants to change, { code, wish }.
- * It stops where the quality stops rising: after every round of changes somebody with fresh eyes gives points, and two rounds without a gain are the end.
+ * It stops where the quality stops rising: after every round of changes somebody with fresh eyes gives points, and a round without a gain is the end.
  */
-export async function build({ name, site, wish, subject = site.title, where = "", groundTable, emit = () => {}, own = null, before: old = null, page, study = false, model: modelName = MODEL, thinking = "medium", most = 3, patience = 900, architect = MODEL, eyes = MODEL, hands = [[MODEL, "medium"]], known = null }) {
+export async function build({ name, site, wish, subject = site.title, where = "", groundTable, emit = () => {}, own = null, before: old = null, page, study = false, model: modelName = MODEL, thinking = "medium", most = 3, patience = 900, architect = MODEL, eyes = MODEL, hands = [[MODEL, "medium"]], known = null, calm = 1 }) {
   const folder = `runs/${name}`; mkdirSync(folder, { recursive: true });
   const started = Date.now(), seconds = () => Math.round((Date.now() - started) / 1000), log = [], spent = { model: 0, search: 0, sketch: 0, turns: 0, output: 0 }, total = () => spent.model + spent.search + spent.sketch + (spent.plan ?? 0) + (spent.eyes ?? 0), sources = new Set(), scores = [];
   const note = (line) => { const text = `${String(seconds()).padStart(4)}s $${total().toFixed(3)} ${line}`; log.push(text); console.log(`[${name}] ${text}`); writeFileSync(`${folder}/log.txt`, log.join("\n")); };
@@ -95,8 +104,11 @@ export async function build({ name, site, wish, subject = site.title, where = ""
       try { const result = await execute(args); if (/model/.test(name) && !result.isError) built++; return result.content ? result : { content: [text(result)], details: {} }; } catch (error) { note(`  failed: ${error.message}`); return refuse(`That failed: ${error.message}`); }
     } });
     const tools = [
-      tool("write_model", "Write the whole program new, run it, and see the result from all sides.", obj({ code: str() }), ({ code: next }) => make(next)),
-      tool("edit_model", "Change parts of the program, run it, and see the result from all sides. Each `old` must occur exactly once in the program.", obj({ edits: arr(obj({ old: str(), new: str() }), { minItems: 1 }) }), ({ edits }) => { let next = code; for (const edit of edits) { const count = next.split(edit.old).length - 1; if (count !== 1) throw new Error(`This occurs ${count} times, not once: ${edit.old.slice(0, 120)}`); next = next.replace(edit.old, () => edit.new); } return make(next); }),
+      tool("write_model", "Write the whole program new, run it, and see the result from all sides. Takes minutes: only where there is no program yet, or a quick sketch is wrong in its whole idea.", obj({ code: str() }), ({ code: next }) => make(next)),
+      tool("edit_model", "Change parts of the program, run it, and see the result from all sides. Each `old` must occur exactly once in the program, so copy it letter by letter and keep it short. What fits is changed, and you are told what did not fit.", obj({ edits: arr(obj({ old: str(), new: str() }), { minItems: 1 }) }), async ({ edits }) => {
+        const { code: next, missed } = amend(code, edits); if (missed.length === edits.length) throw new Error(`Nothing was changed. ${missed.join("\n")}`);
+        const result = await make(next); if (missed.length) result.content.unshift(text(`${edits.length - missed.length} of ${edits.length} changes were made. Not made, send only these again if they are still needed:\n${missed.join("\n")}`)); return result;
+      }),
       tool("look", "Photograph the model from a place of your choice, for example from where a real photograph was taken.", obj({ from: num({ description: "Side the camera stands on, degrees clockwise from north: 0 north, 90 east, 180 south, 270 west" }), up: num({ description: "How steeply it looks down, 0 to 89 degrees" }), away: num({ description: "Distance in metres, at least 4" }), at: arr(num(), { description: "[x, y, z] it looks at", minItems: 3, maxItems: 3 }) }), async (view) => ({ content: [picture(await photograph({ ...view, away: Math.max(4, view.away), up: Math.min(89, Math.max(0, view.up)) }, "look"))], details: {} })),
       tool("calculate", "Run a small program that only prints, with everything a model program has (ground, noise, Math, …). The model stays as it is. Use print(...).", obj({ code: str() }), async ({ code: sum }) => { const result = await run(sum, groundTable, room(site), own?.ratio); return result.error ? `It did not run: ${result.error}` : result.said || "Nothing was printed."; }),
       tool("search_images", "Find pictures on the web. Gives addresses for view_image. Short queries work best.", obj({ query: str() }), async ({ query }) => (await searchImages(query, (cost) => { spent.search += cost; })).map((one) => `${one.title}${one.about ? ` – ${one.about}` : ""}\n${one.url}`).join("\n\n") || "Nothing found. Try fewer words."),
@@ -130,8 +142,9 @@ export async function build({ name, site, wish, subject = site.title, where = ""
     };
 
     /** One more task for the builder. When it is only crowded at the AI, the builder waits and goes on where it was. */
-    async function tell(...words) {
-      await agent.prompt(...words); for (const wait of [30, 60, 90, 120, 120]) {
+    async function tell(words, ...pictures) {
+      const stays = made && (plan || old || scores.length); agent.state.tools = stays ? tools.filter(({ name }) => name !== "write_model") : tools; // writing all of it again takes minutes, and what was good is lost: said before, not after
+      await agent.prompt(stays ? `${words}\n\nThe program stays: change the parts that are wrong with edit_model, several in one call. Whole functions can be exchanged or added.` : words, ...pictures); for (const wait of [30, 60, 90, 120, 120]) {
         const { messages } = agent.state, last = messages.at(-1); if (last?.stopReason !== "error" || !isCrowded(last.errorMessage)) return; note(`crowded, goes on in ${wait} s`); agent.state.messages = messages.slice(0, -1);
         await new Promise((resolve) => setTimeout(resolve, wait * 1000)); halt(); await agent.continue();
       }
@@ -169,7 +182,7 @@ export async function build({ name, site, wish, subject = site.title, where = ""
       try { view = plan ? await compare({ plan, text: planned(plan), wish, photos, ...seenAs, model: eyes, spend: (cost) => { spent.eyes = (spent.eyes ?? 0) + cost; } }) : await critique({ own, title: site.title, wish: old ? `${wish}" (a change of what was made here before for the wish: "${old.wish}")` : wish, where, photos, renders, mode: site.mode, model: eyes, spend: (cost) => { spent.eyes = (spent.eyes ?? 0) + cost; } }); } catch (error) { if (error instanceof Empty) ranOut = true; note(`no critic: ${error.message}`); break; }
       scores.push(view.score); if (view.failed?.length) view.wrong = [...view.failed, ...view.wrong].slice(0, 9); note(`fresh eyes: ${view.score}/10. ${view.wrong.join(" | ").slice(0, 900)}`); emit("score", { score: view.score });
       const isBetter = view.score > best.score; idle = isBetter ? 0 : idle + 1; if (isBetter || view.score === best.score) best = { score: view.score, made, code: good, renders, seenAs, card: view.card };
-      if (view.score >= 8 || ranOut || !view.wrong.length || idle >= 2 || late()) { note(view.score >= 8 ? "good enough" : idle >= 2 ? "no more gain" : "time or money is used up"); break; }
+      if (view.score >= 8 || ranOut || !view.wrong.length || idle >= calm || late()) { note(view.score >= 8 ? "good enough" : idle >= calm ? "no more gain" : "time or money is used up"); break; }
       let back = ""; if (view.score < best.score) { ({ made, code, renders, seenAs } = best); await stage.show(made.mesh); emit("mesh", { mesh: made.mesh, standing: Infinity }); back = `Your last changes made it worse, so the version before them (${best.score} of 10) is back. This is its program:\n\`\`\`js\n${code}\n\`\`\`\nAbout the worse version was said:\n`; }
       finished = null; built = 0; asked = 0;
       await tell(`Somebody with fresh eyes compared the model with the wish and the photographs: ${view.score} of 10. ${back}Good, keep it: ${view.good}\nStill wrong, the most important first:\n${view.wrong.map((line, i) => `${i + 1}. ${line}`).join("\n")}\n\nCheck each and correct it, several in one call. Where you are not sure what it looks like, look it up. Call finish when the list is done.`);
