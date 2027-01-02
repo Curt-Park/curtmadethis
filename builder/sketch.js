@@ -1,5 +1,6 @@
 // The first minute: a few photographs, one answer, and the building rises while the program is still being written.
 import { readFileSync } from "node:fs";
+import { fail } from "./purse.js";
 import { openImage, openPage, searchWeb } from "./research.js";
 import { room, run } from "./sandbox.js";
 
@@ -14,6 +15,18 @@ Plan shortly: which masses, where, how high, which colours. Do not check or repe
 - Use the map for places and sizes, the photographs for shapes and colours, and what you know. Estimate the rest. Somebody refines it afterwards, but it must be recognisable now.
 
 `;
+
+/** When there is a plan, nobody watches the writing, and there is room for more. */
+const DRAFT = `You build something that a visitor asked for, in "Anywhere", a web page that shows any spot on Earth as a small, realistic world. An architect has studied the photographs and the map and written a plan. Follow it to the letter: every part, at its corners, with its heights, form and colours. Where the plan and your own idea differ, the plan is right. Use the photographs for how things look.
+
+Write, without a word before it, one \`\`\`js block with the whole program:
+- 110 to 260 lines. Helpers and constants first. Then part by part, in the order of the plan, each with a comment that names it.
+- Get the big form of every part exactly right first (its curve, which side it falls to, its height against the others), then its rhythm of openings, ribs and columns, then the ornaments that are seen from 60 m.
+- Work in a frame along the building where it stands askew (m.within with \`turn\`), and check the direction of that turn with two corners of the plan before you write.
+- Every statement at the top level must be complete in itself.
+
+`;
+export const planned = (plan) => `The plan of the architect (x east, z south, y up, metres from the middle of the site):\n${plan.what}\nHow photographs and outline belong together: ${plan.fit}\n${plan.parts.map((part, i) => `${i + 1}. ${part.name}. Place: ${part.place}. Corners [x, z]: ${JSON.stringify(part.corners)}. Height from ${part.height?.[0]} to ${part.height?.[1]}. ${part.shape} Colours: ${typeof part.colours === "string" ? part.colours : JSON.stringify(part.colours)}`).join("\n")}\nIt is right when:\n${plan.checks.map((line) => `- ${line}`).join("\n")}\nDo not:\n${plan.never.map((line) => `- ${line}`).join("\n")}`;
 
 /** What the builders hear when the visitor added a picture. */
 export const OWN = `The visitor added a picture: it is the first of all pictures here. The wish tells what it is for.
@@ -71,12 +84,12 @@ export async function dossier(title, shrink, patience, spend) {
 }
 
 /** Calls `show(result, code)` again and again with more of the building. */
-export async function sketch({ site, wish, subject = site.title, where = "", task = "", groundTable, shrink, show, note, spend, model = "moonshotai/kimi-k3.2-flash", effort = "low", photos, own = null }) {
+export async function sketch({ site, wish, subject = site.title, where = "", task = "", groundTable, shrink, show, note, spend, model = "moonshotai/kimi-k3.2-flash", effort = "low", photos, own = null, plan = null }) {
   photos ??= await glance(subject, shrink, 7000, (cost) => spend({ cost })); note(`${photos.length} photographs for the sketch`);
-  const words = `The place: ${where ? `${where}, ` : ""}latitude ${site.lat.toFixed(5)}, longitude ${site.lon.toFixed(5)}. The visitor points at: ${site.label ?? site.title}.\nThe wish: "${wish}"\n${task}\n\nWhat the open map knows, as [x, z] in metres from the middle of the site:\n${site.facts}\n\n${photos.length ? `Photographs found for "${subject}" (some may show something else): ${photos.map((photo) => photo.title).join("; ")}` : "There are no photographs."}${own ? `\n\n${OWN}` : ""}`;
-  const response = await fetch("https://openrouter.ai/api/v1/chat/completions", { method: "POST", headers: { Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`, "Content-Type": "application/json" }, signal: AbortSignal.timeout(240000),
-    body: JSON.stringify({ model, stream: true, usage: { include: true }, max_tokens: 40000, reasoning: effort === "none" ? { enabled: false } : { effort }, provider: QUICK[model] ? { order: QUICK[model] } : { sort: "throughput" }, messages: [{ role: "system", content: TASK + tools }, { role: "user", content: [{ type: "text", text: words }, ...[...(own ? [own] : []), ...photos].map(({ data }) => ({ type: "image_url", image_url: { url: `data:image/jpeg;base64,${data.toString("base64")}` } }))] }] }) });
-  if (!response.ok) throw new Error(`The sketch failed: ${response.status} ${(await response.text()).slice(0, 300)}`);
+  const words = `The place: ${where ? `${where}, ` : ""}latitude ${site.lat.toFixed(5)}, longitude ${site.lon.toFixed(5)}. The visitor points at: ${site.label ?? site.title}.\nThe wish: "${wish}"\n${task}\n\nWhat the open map knows, as [x, z] in metres from the middle of the site:\n${site.facts}\n\n${photos.length ? `Photographs found for "${subject}" (some may show something else): ${photos.map((photo) => photo.title).join("; ")}` : "There are no photographs."}${own ? `\n\n${OWN}` : ""}${plan ? `\n\n${planned(plan)}` : ""}`;
+  const response = await fetch("https://openrouter.ai/api/v1/chat/completions", { method: "POST", headers: { Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`, "Content-Type": "application/json" }, signal: AbortSignal.timeout(300000),
+    body: JSON.stringify({ model, stream: true, usage: { include: true }, max_tokens: 40000, reasoning: effort === "none" ? { enabled: false } : { effort }, provider: QUICK[model] ? { order: QUICK[model] } : { sort: "throughput" }, messages: [{ role: "system", content: (plan ? DRAFT : TASK) + tools }, { role: "user", content: [{ type: "text", text: words }, ...[...(own ? [own] : []), ...photos].map(({ data }) => ({ type: "image_url", image_url: { url: `data:image/jpeg;base64,${data.toString("base64")}` } }))] }] }) });
+  if (!response.ok) { const said = await response.text(); let error = { code: response.status, message: said.slice(0, 300) }; try { error = { ...error, ...JSON.parse(said).error }; } catch { /* plain words */ } fail(error, "The sketch failed: "); }
   let text = "", rest = "", shown = 0, best = "", busy = null, begun = false, thinking = false, provider = "";
   const program = () => text.replace(/^[\s\S]*?```(?:js|javascript)?\s*\n/, (head) => (/```/.test(head) ? "" : head)).replace(/\n```[\s\S]*$/, "\n;");
   const grow = async (code) => { const part = code.slice(0, complete(code)); if (part.length <= shown) return; shown = part.length; const safe = forgiving(part), result = await run(safe, groundTable, room(site), own?.ratio); if (result.error) return note(`  not yet: ${result.error.slice(0, 120)}`); if (!result.mesh) return; if (result.said && !/^\s*$/.test(result.said)) note(`  ${result.said.split("\n").slice(-2).join(" | ").slice(0, 160)}`); best = safe; await show(result, safe); };
@@ -85,7 +98,7 @@ export async function sketch({ site, wish, subject = site.title, where = "", tas
     rest += decoder.decode(bytes, { stream: true }); const lines = rest.split("\n"); rest = lines.pop();
     for (const line of lines) {
       if (!line.startsWith("data: ") || line === "data: [DONE]") continue;
-      const piece = JSON.parse(line.slice(6)); if (piece.error) throw new Error(piece.error.message); provider ||= piece.provider;
+      const piece = JSON.parse(line.slice(6)); if (piece.error) fail(piece.error); provider ||= piece.provider;
       if (piece.usage) spend(piece.usage);
       const delta = piece.choices?.[0]?.delta ?? {}; if (delta.reasoning && !thinking) { thinking = true; note(`thinks (${provider})`); }
       if (delta.content) { if (!begun) { begun = true; note("writes"); } text += delta.content; }

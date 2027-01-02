@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
+import { fail } from "./purse.js";
 
 const AGENT = "building-sketcher/0.1 (automated reader)";
 // Google forbids making data from its maps, aerial pictures and Street View.
@@ -22,7 +23,7 @@ const turns = new Map(), pause = (time) => new Promise((resolve) => setTimeout(r
 /** One request at a time for each host, and not too fast. */
 function inTurn(host, ask) {
   const name = host.split(".").slice(-2).join("."), mine = (turns.get(name) ?? Promise.resolve()).then(ask);
-  turns.set(name, mine.catch(() => {}).then(() => pause(700))); return mine;
+  turns.set(name, mine.catch(() => {}).then(() => pause(name === "wikimedia.org" ? 120 : 700))); return mine;
 }
 const asked = new Map();
 /** The same address twice is the same answer. */
@@ -77,7 +78,7 @@ export async function searchWeb(query, spend) {
   const response = await fetch("https://openrouter.ai/api/v1/chat/completions", { method: "POST", headers: { Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`, "Content-Type": "application/json" }, signal: AbortSignal.timeout(40000),
     body: JSON.stringify({ model: "deepseek/deepseek-v4.1-flash-1214", messages: [{ role: "user", content: query }], plugins: [{ id: "web", engine: "parallel", max_results: 8 }], max_tokens: 16, reasoning: { effort: "none" }, usage: { include: true } }) });
   const answer = await response.json();
-  if (answer.error) throw new Error(`The search failed: ${answer.error.message}`);
+  if (answer.error) fail(answer.error, "The search failed: ");
   spend(answer.usage?.cost ?? 0.006);
   return (answer.choices?.[0]?.message?.annotations ?? []).filter((note) => note.type === "url_citation").map(({ url_citation: { url, title, content } }) => ({ url, title, text: (content ?? "").slice(0, 900) }));
 }

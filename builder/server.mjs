@@ -8,12 +8,14 @@ import { build } from "./agent.js";
 import { shrink, warmUp } from "./darkroom.js";
 import { judge } from "./judge.js";
 import { pack } from "./pack.js";
+import { Empty, isOpen, until } from "./purse.js";
 import { openStore } from "./store.js";
 import { sameAs, sitesAt } from "./survey.js";
 import { connectX } from "./x.js";
 
 const PORT = Number(process.env.PORT ?? 8790), HOME = `http://127.0.0.1:${PORT}`, WORLD = process.env.WORLD ?? "runs/world", PUBLIC = process.env.PUBLIC_SITE ?? HOME, BOT = "curtmadethisbot";
-const LIMITS = { each: Number(process.env.EACH_DAY ?? 3), money: Number(process.env.MONEY_DAY ?? 20), atOnce: Number(process.env.AT_ONCE ?? 3), waiting: 30 };
+/** No limit for a person or a day unless it is set: what ends the building is the budget of the AI key itself (purse.js). */
+const LIMITS = { each: Number(process.env.EACH_DAY ?? Infinity), money: Number(process.env.MONEY_DAY ?? Infinity), atOnce: Number(process.env.AT_ONCE ?? 3), waiting: 30 };
 for (const signal of ["SIGTERM", "SIGINT"]) process.on(signal, () => process.exit(0)); // the browsers go with it, and unfinished work goes on at the next start
 mkdirSync(WORLD, { recursive: true }); warmUp().catch?.(() => {});
 /** On the Internet nobody comes here directly: everything passes the front at Cloudflare (front/worker.js), which knows this word and tells who is asking. */
@@ -49,21 +51,21 @@ function advance() {
 }
 
 /** Starts a build as soon as a builder is free, and keeps its news for whoever watches, now or after coming back. */
-function start(person, site, wish, where, subject, groundTable, own) {
-  const id = store.begin(person.id, site, wish, where); if (own) { writeFileSync(`${WORLD}/${id}.photo.jpg`, own.data); store.withPhoto(id); } writeFileSync(`${WORLD}/${id}.ask`, JSON.stringify({ site, wish, where, subject, groundTable })); work(id, { site, wish, where, subject, groundTable }); return id;
+function start(person, site, wish, where, subject, groundTable, own, real) {
+  const id = store.begin(person.id, site, wish, where); if (own) { writeFileSync(`${WORLD}/${id}.photo.jpg`, own.data); store.withPhoto(id); } writeFileSync(`${WORLD}/${id}.ask`, JSON.stringify({ site, wish, where, subject, groundTable, real })); work(id, { site, wish, where, subject, groundTable, real }); return id;
 }
-function work(id, { site, wish, where, subject, groundTable }) {
+function work(id, { site, wish, where, subject, groundTable, real }) {
   const job = { news: [], mesh: null, listeners: new Set(), stands: false, scores: [], score: null, cost: 0, covers: store.covers(id) }; jobs.set(id, job);
   const tell = (one) => { if (one.kind !== "mesh") job.news.push(one); for (const listener of job.listeners) listener(one); }, asked = Date.now(); let began = asked;
   const emit = (kind, value) => {
     if (kind === "mesh") { const mesh = pack(value.mesh); job.mesh = mesh; if (!job.stands && !value.rough) { job.stands = true; store.stand(id); } if (!value.rough) writeFileSync(`${WORLD}/${id}.json`, JSON.stringify(mesh)); return tell({ kind, mesh, standing: Number.isFinite(value.standing) ? value.standing : null, rough: !!value.rough, covers: job.covers }); }
     if (kind === "picture") { writeFileSync(`${WORLD}/${id}.jpg`, value.data); rmSync(`${WORLD}/${id}.thumb.jpg`, { force: true }); return; }
-    if (kind === "done") { job.cost = value.total; job.score = value.score; if (Number.isFinite(value.front)) store.withFront(id, value.front); return; }
+    if (kind === "done") { job.empty = !!value.ranOut; job.cost = value.total; job.score = value.score; if (Number.isFinite(value.front)) store.withFront(id, value.front); return; }
     if (kind === "score") job.scores.push(value.score);
     tell({ kind, ...value, at: Math.round((Date.now() - began) / 1000) });
   };
-  const run = () => { began = Date.now(); store.started(id); job.news = job.news.filter(({ kind }) => kind !== "wait"); tell({ kind: "start" }); const old = site.id?.startsWith("again-") ? { code: program(site.id.slice(6)), wish: site.before } : null; return build({ page: `${HOME}/anywhere/`, own: keptPhoto(id), before: old?.code ? old : null, name: `world-${id}`, site, wish, where, subject, groundTable, emit }).then(() => "done", (error) => { console.error(`${id}: ${error.stack}`); return job.stands ? "done" : "failed"; }).then((state) => {
-    rmSync(`${WORLD}/${id}.ask`, { force: true }); if (existsSync(`runs/world-${id}/program.js`)) writeFileSync(`${WORLD}/${id}.js`, readFileSync(`runs/world-${id}/program.js`)); store.finish(id, { state, cost: job.cost, score: job.score, scores: job.scores }); tell({ kind: state, at: Math.round((Date.now() - began) / 1000) }); for (const listener of job.listeners) listener(null); setTimeout(() => jobs.delete(id), 6e5);
+  const run = () => { began = Date.now(); store.started(id); job.news = job.news.filter(({ kind }) => kind !== "wait"); tell({ kind: "start" }); const old = site.id?.startsWith("again-") ? { code: program(site.id.slice(6)), wish: site.before } : null; return build({ page: `${HOME}/anywhere/`, own: keptPhoto(id), before: old?.code ? old : null, name: `world-${id}`, site, wish, where, subject, groundTable, study: !!real, emit }).then(() => "done", (error) => { console.error(`${id}: ${error.stack}`); if (error instanceof Empty) job.empty = true; return job.stands ? "done" : "failed"; }).then((state) => {
+    rmSync(`${WORLD}/${id}.ask`, { force: true }); if (existsSync(`runs/world-${id}/program.js`)) writeFileSync(`${WORLD}/${id}.js`, readFileSync(`runs/world-${id}/program.js`)); store.finish(id, { state, cost: job.cost, score: job.score, scores: job.scores }); tell({ kind: state, ...(job.empty && { empty: new Empty().message }), at: Math.round((Date.now() - began) / 1000) }); for (const listener of job.listeners) listener(null); setTimeout(() => jobs.delete(id), 6e5);
   }); };
   queue.push({ run, wait: (ahead) => { job.news = job.news.filter(({ kind }) => kind !== "wait"); tell({ kind: "wait", ahead }); } }); advance();
 }
@@ -75,7 +77,7 @@ function card(one) {
 }
 
 const routes = [
-  ["GET", /^\/api\/me$/, ({ person }) => ({ me: person, bot: BOT, site: PUBLIC, canSignIn: x.canSignIn, answers: x.canAnswer || !x.canSignIn, left: person ? Math.max(0, LIMITS.each - store.today(person.id)) : LIMITS.each, open: store.spentToday() < LIMITS.money })],
+  ["GET", /^\/api\/me$/, async ({ person }) => ({ me: person, bot: BOT, site: PUBLIC, canSignIn: x.canSignIn, answers: x.canAnswer || !x.canSignIn, left: Number.isFinite(LIMITS.each) ? Math.max(0, LIMITS.each - (person ? store.today(person.id) : 0)) : null, open: store.spentToday() < LIMITS.money, ...((await isOpen(busy + queue.length + 1)) ? {} : { empty: new Empty().message, opens: until() }) })],
   ["GET", /^\/api\/sign-in$/, ({ url, redirect, html }) => {
     const next = /^\/anywhere\/[\w\-.,?#=&%]*$/.test(url.searchParams.get("next") ?? "") ? url.searchParams.get("next") : "/anywhere/";
     if (x.canSignIn) { const door = x.door(next); return redirect(door.url, [`state=${door.state}; HttpOnly; SameSite=Lax; Path=/api; Max-Age=600`]); } if (OPEN) throw fault(503, "Signing in is not ready yet");
@@ -91,10 +93,10 @@ const routes = [
     const { site: key, could = [], wish, where, grounds = [], photo } = await read(request), choices = (key ? [key] : could.slice(0, 8)).map((one) => offered.get(one)).filter(Boolean), words = String(wish ?? "").replace(/\s+/g, " ").trim(), place = String(where ?? "").replace(/[<>\n]/g, " ").slice(0, 90);
     if (!choices.length) throw fault(410, "Please point at the spot once more"); if ([...words].length < 3 || [...words].length > 280) throw fault(400, "Say it in 3 to 280 letters");
     if (!Array.isArray(grounds) || grounds.length > 8 || !grounds.every(({ of, heights }) => Array.isArray(of) && heights?.length === 81 * 81 && heights.every(Number.isFinite))) throw fault(400, "The ground is missing");
-    if (store.today(person.id) >= LIMITS.each) throw fault(429, LIMITS.each === 1 ? "You have changed the world once today. Come back tomorrow!" : "That was enough for today. Come back tomorrow!"); if (store.spentToday() >= LIMITS.money) throw fault(503, "The world has had enough changes for today. Come back tomorrow!");
+    if (store.today(person.id) >= LIMITS.each) throw fault(429, LIMITS.each === 1 ? "You have changed the world once today. Come back tomorrow!" : "That was enough for today. Come back tomorrow!"); if (store.spentToday() >= LIMITS.money) throw fault(503, "The world has had enough changes for today. Come back tomorrow!"); if (!(await isOpen(busy + queue.length + 1))) throw new Empty();
     const free = () => { if (store.busy(person.id)) throw fault(429, "One at a time: your other change is still being built."); if (queue.length >= LIMITS.waiting) throw fault(503, "So many people are building right now. Please try again in a few minutes."); }; free();
     const added = photo ? await develop(photo) : null, verdict = await judge({ own: added, wish: words, where: place, label: choices[0].label, choices: choices.length > 1 ? choices.map((one) => one.before ? `change what stands here, made for the wish "${one.before}"` : `${one.label}${one.mode === "add" ? ` (a spot, ${Math.round(one.reach)} m around)` : " (the building is built anew)"}`) : [], spend: () => {} }), site = choices[verdict.choice] ?? choices[0]; if (!verdict.ok) throw fault(422, verdict.why || "This wish cannot stand in public. Try another one.");
-    free(); const ground = grounds.find(({ of }) => of.includes(site.id)); if (!ground) throw fault(400, "The ground is missing"); const each = store.usual(site.mode, site.reach), usual = each * (1 + Math.ceil(Math.max(0, busy + queue.length + 1 - LIMITS.atOnce) / LIMITS.atOnce)), id = start(person, site, words, place, verdict.subject, { size: 81, step: 8, heights: ground.heights }, added ?? (site.id.startsWith("again-") ? keptPhoto(site.id.slice(6)) : null)); return { ...store.card(id, person.id), usual };
+    free(); const ground = grounds.find(({ of }) => of.includes(site.id)); if (!ground) throw fault(400, "The ground is missing"); const each = store.usual(site.mode, site.reach), usual = each * (1 + Math.ceil(Math.max(0, busy + queue.length + 1 - LIMITS.atOnce) / LIMITS.atOnce)), id = start(person, site, words, place, verdict.subject, { size: 81, step: 8, heights: ground.heights }, added ?? (site.id.startsWith("again-") ? keptPhoto(site.id.slice(6)) : null), verdict.real); return { ...store.card(id, person.id), usual };
   }],
   ["GET", /^\/api\/made$/, ({ url, person }) => { const [lat, lon] = ["lat", "lon"].map((key) => Number(url.searchParams.get(key))); if (!Number.isFinite(lat) || !Number.isFinite(lon)) throw fault(400, "Where?"); return store.near(lat, lon, person?.id); }],
   ["GET", /^\/api\/world$/, () => ({ made: store.everywhere(), ...store.summary() })],

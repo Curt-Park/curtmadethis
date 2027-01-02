@@ -20,3 +20,10 @@ test("deleting everything does not give a new day's worth of changes, and leaves
   const store = fresh(); store.signIn({ id: "a", handle: "a", name: "a" }); for (const state of ["done", "done", "failed"]) store.finish(store.begin("a", site(), "x", ""), { state, cost: 0.5 }); assert.equal(store.today("a"), 2);
   store.forget("a"); store.signIn({ id: "a", handle: "a", name: "a" }); assert.equal(store.today("a"), 2); assert.equal(store.today("b"), 0); assert.equal(store.spentToday(), 1.5); store.forget("a"); assert.equal(store.today("a"), 2); assert.equal(store.spentToday(), 1.5);
 });
+test("an empty AI budget is recognised, other trouble is not", async () => {
+  const { isEmpty, fail, Empty, isOpen } = await import("./purse.js");
+  for (const error of [{ code: 402, message: "Insufficient credits" }, { code: 403, message: "Key limit exceeded (total limit)" }, { code: 403, message: "x", metadata: { limit_source: "openrouter_key_limit" } }, "402 Your account has insufficient credits", "403 Key limit exceeded"]) assert.equal(isEmpty(error), true, JSON.stringify(error));
+  for (const error of [null, { code: 429, message: "Rate limit exceeded" }, { code: 403, message: "Your input was flagged" }, { code: 402, message: "busy", metadata: { limit_source: "openrouter_in_flight_budget" } }, { code: 502, message: "Provider returned error" }, "503 overloaded"]) assert.equal(isEmpty(error), false, JSON.stringify(error));
+  let left = 2; const key = createServer((q, s) => { q.resume(); s.end(JSON.stringify({ data: { limit_remaining: left, effective_budget: { resets_at: "2027-01-03T00:00:00Z" } } })); }); await new Promise((done) => key.listen(0, "127.0.0.1", done)); process.env.KEY_URL = `http://127.0.0.1:${key.address().port}`;
+  assert.equal(await isOpen(1), true); assert.equal(await isOpen(2), false, "two would not fit"); assert.throws(() => fail({ code: 429, message: "slow down" }), /slow down/); assert.throws(() => fail({ code: 402, message: "Insufficient credits" }), Empty); assert.equal(await isOpen(1), false, "closed for a while"); key.close();
+});

@@ -269,7 +269,7 @@ async function tile({ id, x, y }) {
   const partsWithin = ([ring], id) => parts.reduce((sum, part) => sum + (part.of === id || inside(ring, part.x, part.z) ? part.area : 0), 0); // some buildings promise parts that are not there
   const marks = mine.marks.map((mark) => ({ ...mark, px: mark.x - left, pz: mark.z - top })), points = poi(osm, size), shrines = points.filter(({ kind, sub }) => kind === "place_of_worship" && ["buddhist", "shinto", "confucian", "taoist"].includes(sub));
   const parents = new Map(), solemn = (properties, ring) => { // churches, temples and monuments must not look like flats
-    const kind = sacred(properties.class) ?? (mine.lon > -12 && mine.lon < 45 && mine.lat > 36 && !(properties.min_height > 0) && GRAND.test(properties["@name"] ?? "") && !(properties.height > 90) ? "nave" : null);
+    const kind = sacred(properties.class) ?? (mine.lon > -12 && mine.lon < 45 && mine.lat > 36 && !(properties.min_height > 0) && GRAND.test(properties["@name"] ?? "") && !(properties.height > 90) ? (/^(palais|palazzo|palacio|palace|hôtel de ville|rathaus|parliament)/i.test(properties["@name"]) ? "stone" : "nave") : null);
     if (kind || !properties.has_parts || ["office", "apartments", "hotel", "commercial", "retail", "civic", "government"].includes(properties.class)) return kind;
     return points.some(({ kind, sub, x: px, z: pz }) => (["monument", "castle", "place_of_worship"].includes(kind) || (sub === "attraction" && !(properties.height > 90) && !(properties.num_floors > 2))) && inside(ring, px, pz)) ? "stone" : null;
   };

@@ -3,7 +3,7 @@ import { inside, Made, unpack } from "./made.js";
 import { Pins } from "./pins.js";
 
 const HINTS = ["Build anything here with words", "Put a golden statue of a sleepy cat here", "Turn this into a castle with five towers", "Open a Christmas market, with snow", "Paint the football pitch blue", "Put my photo on a big screen", "Add a big screen that says GOOD MORNING", "Plant cherry trees along this street", "Drop a whale made of glass"];
-const DOING = { search_web: "Reading about it", search_images: "Looking for photographs", open_page: "Reading about it", view_image: "Looking at photographs", look: "Walking around it", look_closely: "Looking closely", write_model: "Building it anew", edit_model: "Working on the details", calculate: "Measuring", critic: "Looking at it with fresh eyes" };
+const DOING = { plan: "Studying the photographs and drawing the plan", draft: "Building it after the plan", search_web: "Reading about it", search_images: "Looking for photographs", open_page: "Reading about it", view_image: "Looking at photographs", look: "Walking around it", look_closely: "Looking closely", write_model: "Building it anew", edit_model: "Working on the details", calculate: "Measuring", critic: "Looking at it with fresh eyes" };
 const LONG = 120, JOB = "anywhere-job", DRAFT = "anywhere-draft", $ = (id) => document.getElementById(id), still = matchMedia("(prefers-reduced-motion: reduce)");
 const SPARK = '<svg class="spark" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3c1 5.4 2.6 7 8 8-5.4 1-7 2.6-8 8-1-5.4-2.6-7-8-8 5.4-1 7-2.6 8-8Z"/><path d="M19 1.5c.4 2.200 1.100 2.900 3.300 3.300-2.200.4-2.900 1.100-3.300 3.300-.4-2.200-1.100-2.900-3.300-3.300 2.200-.4 2.900-1.100 3.300-3.300Z"/></svg>';
 const HEART = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5 4.300 12.900a5 5 0 0 1 7-7.100l.7.700.7-.7a5 5 0 0 1 7 7.100Z"/></svg>';
@@ -88,8 +88,9 @@ export class Workshop {
       const first = !thing.parts; thing.parts = unpack(news.mesh); if (first) this.made.clear(thing.one); this.made.raise(id, thing.one, thing.parts, first ? 0 : news.standing ?? Infinity, photoOf(thing.one));
       if (first) tell("It is rising");
     }
+    if (kind === "done" && news.empty) { this.rules.empty = news.empty; if (job) setTimeout(() => this.say("The AI budget ran out on the way, so this is how far the builders came.", 12), 1500); }
     if (kind === "done") { if (thing) { api(`made/${id}`).then((one) => Object.assign(thing.one, { front: one.front }), () => {}); thing.one.state = "done"; thing.line = ""; this.#badge(id); } if (job) this.#finished(); else if (this.shown === id) this.see(id, false); this.#world(); }
-    if (kind === "failed") { if (thing) { this.#take(id); this.here = null; } if (job) { this.#setJob(null); this.say("The builders gave up on this one. It does not count: please try again, maybe with other words.", 9); } }
+    if (kind === "failed") { if (thing) { this.#take(id); this.here = null; } if (job) { this.#setJob(null); this.say(news.empty ?? "The builders gave up on this one. Please try again, maybe with other words.", news.empty ? 14 : 9); if (news.empty) this.rules.empty = news.empty; } }
   }
 
   // ---- one's own change ----
@@ -140,16 +141,19 @@ export class Workshop {
     box.replaceChildren(el("img", { src: photo, alt: "Your picture" }), el("p", {}, el("b", {}, "Say what to do with it"), " Everybody will see it. Only add what is yours to show, and nobody who would mind."), el("button", { type: "button", ariaLabel: "Remove the picture", on: { click: () => this.#attach(null) } }, "×")); $("say").focus();
   }
   #note(text, isBad = false) { const note = $("note"); note.replaceChildren(...[text || this.#terms()].flat()); note.classList.toggle("bad", isBad); }
+  /** The AI cannot be paid any more: everybody is told, before they write or sign in. */
+  #empty() { const { empty, opens } = this.rules, at = opens && new Date(opens); return at && at > new Date() ? `${empty.replace(/ Please come back later\.$/, "")} Building opens again on ${at.toLocaleString("en", { weekday: "long", hour: "numeric", minute: "2-digit" })}.` : empty; }
+  async #ask_again() { const rules = await api("me").catch(() => null); if (!rules) return; const changed = rules.empty !== this.rules.empty; this.rules = rules; if (changed && this.asking && !this.sending) this.#note("", !!rules.empty); }
   #terms() {
-    if (!this.rules.open) return "The world has had enough changes for today. Come back tomorrow!";
+    if (this.rules.empty) return this.#empty(); if (!this.rules.open) return "The world has had enough changes for today. Come back tomorrow!";
     if (!this.me) return ["You sign in with X to build. Everybody will see it, with your name and your words. ", privacy()];
     if (this.mine()) return "Careful: you came here with your own location. Whatever you build is public, and so is the spot.";
-    if (!this.rules.left) return "That was your share for today. The next one is yours tomorrow.";
-    return ["Everybody will see it, as made by ", el("b", {}, `@${this.me.handle}`), ". ", el("button", { type: "button", className: "link", on: { click: () => api("sign-out", {}).then(() => { this.me = null; this.#note(""); }) } }, "Sign out")];
+    if (this.rules.left === 0) return "That was your share for today. The next one is yours tomorrow.";
+    return ["A real building comes out much closer if you add a photo of it. Everybody will see it, as made by ", el("b", {}, `@${this.me.handle}`), ". ", el("button", { type: "button", className: "link", on: { click: () => api("sign-out", {}).then(() => { this.me = null; this.#note(""); }) } }, "Sign out")];
   }
 
   open(at, again) {
-    if (this.asking && !at) return; if (!this.made) return; this.#card(null); this.asking = true; document.body.dataset.wish = "open"; this.#note("");
+    if (this.asking && !at) return; if (!this.made) return; this.#card(null); this.asking = true; document.body.dataset.wish = "open"; this.#note("", !!this.rules.empty); this.#ask_again();
     /* the middle of the view: what was searched for */ const { target } = this.place.controls, point = at ?? [target.x, target.z]; if (!point) return; this.#pick(...point, again);
     if (this.place.distance > 420 && !again) this.made.show({ ...this.#round(...point, 4) }, 0, 1.4, 300); // near enough to see what is meant
   }
@@ -187,12 +191,13 @@ export class Workshop {
   async #build() {
     const wish = $("say").value.replace(/\s+/g, " ").trim(); if (!this.asking) { $("say").focus(); return; }
     if ([...wish].length < 3) { this.#note("Say in a few words what should be here."); return $("say").focus(); }
+    if (this.rules.empty) { await this.#ask_again(); if (this.rules.empty) return this.#note(this.#empty(), true); }
     if (!this.me) { store.set(sessionStorage, DRAFT, { photo: this.photo, wish, spot: this.spot, lon: this.place.lon, lat: this.place.lat, mine: this.mine() }); location.href = "/api/sign-in?next=/anywhere/?resume"; return; }
     if (this.job?.state === "building") return this.#note("One at a time: your other change is still being built.", true);
     if (!this.sites.length) return this.#note("One moment, still looking at the spot…");
     if (this.sending) return; this.sending = true; $("wish").classList.add("sending"); this.#note("Reading your wish…");
     try {
-      const one = await api("made", { site: this.chosen?.id, could: this.sites.map(({ id }) => id), wish, where: $("title").textContent, grounds: this.#grounds(), photo: this.photo ?? undefined }), { usual, ...rest } = one; this.rules.left--;
+      const one = await api("made", { site: this.chosen?.id, could: this.sites.map(({ id }) => id), wish, where: $("title").textContent, grounds: this.#grounds(), photo: this.photo ?? undefined }), { usual, ...rest } = one; if (this.rules.left) this.rules.left--;
       $("say").value = ""; this.#attach(null); this.#grow(); this.close(); this.#setJob({ ...rest, usual, state: "building", line: "Looking for photographs" }); await this.#add(rest); this.made.show(rest, rest.mode === "replace" ? 20 : 4);
     } catch (error) { if (error.status === 401) this.me = null; this.#note(error.message, true); } finally { this.sending = false; $("wish").classList.remove("sending"); }
   }

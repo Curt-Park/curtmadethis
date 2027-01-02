@@ -26,7 +26,7 @@ export function openStore(file) {
     unfinished() { return sql("SELECT id FROM made WHERE state = 'building' ORDER BY asked").all().map(({ id }) => id); },
     /** What the last day cost; what is still being built counts with a usual price. */
     spentToday() { return sql("SELECT COALESCE(SUM(CASE state WHEN 'building' THEN 0.25 ELSE cost END), 0) AS sum FROM made WHERE asked > ?").get(Date.now() - DAY).sum + sql("SELECT COALESCE(SUM(cost), 0) AS sum FROM used WHERE at > ?").get(Date.now() - DAY).sum; },
-    usual(mode, reach) { const rows = sql("SELECT finished - COALESCE(began, asked) AS took FROM made WHERE state = 'done' AND mode = ? AND reach BETWEEN ? AND ? ORDER BY asked DESC LIMIT 12").all(mode, reach / 2, reach * 2).map(({ took }) => took).sort((a, b) => a - b); return rows.length > 2 ? rows[rows.length >> 1] / 1000 : 420; },
+    usual(mode, reach) { const rows = sql("SELECT finished - COALESCE(began, asked) AS took FROM made WHERE state = 'done' AND mode = ? AND reach BETWEEN ? AND ? ORDER BY asked DESC LIMIT 12").all(mode, reach / 2, reach * 2).map(({ took }) => took).sort((a, b) => a - b); return rows.length > 2 ? rows[rows.length >> 1] / 1000 : 660; },
 
     begin(person, site, wish, place) { stale(); const id = fresh(); sql("INSERT INTO made (id, person, wish, place, label, mode, lat, lon, reach, rings, state, asked) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'building', ?)").run(id, person, wish, place, site.label, site.mode, site.lat, site.lon, site.reach, JSON.stringify(site.rings.slice(0, 1)), Date.now()); return id; },
     /** What stands where this is going to be, and gives way to it. */

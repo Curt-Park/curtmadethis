@@ -22,7 +22,7 @@ const WALLS = [
 ];
 const BLOCKS = 5;
 const AWNINGS = [[176, 52, 44], [44, 98, 72], [38, 82, 122], [206, 146, 46], [122, 44, 58], [204, 98, 48]];
-const NAVES = new Set(["church", "cathedral", "chapel", "basilica", "synagogue", "monastery", "mosque"]), CARVED = new Set(["temple", "shrine", "religious", "monument", "triumphal_arch", "castle", "fort", "ruins", "tomb", "mausoleum", "city_gate"]);
+const NAVES = new Set(["church", "cathedral", "chapel", "basilica", "synagogue", "mosque"]), CARVED = new Set(["monastery", "temple", "shrine", "religious", "monument", "triumphal_arch", "castle", "fort", "ruins", "tomb", "mausoleum", "city_gate"]);
 /** What a building of this class, or a part of one, is made to look like: "nave" has tall arched windows, "stone" has none. */
 export const sacred = (kind) => (NAVES.has(kind) ? "nave" : CARVED.has(kind) ? "stone" : null);
 const COLOR_NAMES = { white: "#f0efeb", black: "#33343a", grey: "#9a9a98", gray: "#9a9a98", red: "#a8483a", brown: "#80604a", green: "#5f8a64", blue: "#5a7fa3", yellow: "#dcc271", beige: "#ddcfb2", silver: "#bcc0c2", orange: "#c9804a", tan: "#cdb28c" };
@@ -190,7 +190,8 @@ export function buildMesh(buildings, size, world) {
     else if (tall > 60) style = luck(1) < 0.5 * look.glass ? STYLE.glass : luck(2) < look.offices ? STYLE.office : STYLE.flats;
     else if (tall > 16) style = luck(1) < 0.12 * look.glass ? STYLE.glass : luck(2) < look.offices ? STYLE.office : STYLE.flats;
     if (properties.facade_material === "glass") style = STYLE.glass; else if (estate) style = STYLE.flats;
-    if (building.solemn) style = (building.solemn === "nave" ? !(isPart && height - base < 9) && Math.sqrt(area) > 7 && height < 60 : area > 900 && height - base > 18) ? STYLE.nave : STYLE.stone;
+    const residence = building.solemn === "stone" && !world.country && !building.prayer && area > 260 && height - base > 12 && height < 60 && !/temple|shrine|religious|monument|arch|fort|ruins|tomb|mausoleum|gate/.test(kind ?? ""); // the wings of a palace: rows of plain tall windows under a pitched roof, no church
+    if (residence) { style = STYLE.office; classical = true; } else if (building.solemn) style = building.solemn === "nave" && !(isPart && height - base < 9) && Math.sqrt(area) > 7 && height < 60 || building.solemn === "stone" && area > 900 && height - base > 18 ? STYLE.nave : STYLE.stone;
 
     if (style === STYLE.house && shops?.length > 1 && height > 5) style = STYLE.flats;
     if (style === STYLE.blank && look.faces.house === FACE.mud && !TOWERS.has(kind) && !isPart && height < 9) style = STYLE.house;
@@ -206,12 +207,12 @@ export function buildMesh(buildings, size, world) {
     const shaped = rings.length === 1 && fills && (guessed || isPart || cut || corners.length !== 4 || !["gabled", "hipped"].includes(named)) ? named ?? guessed : undefined, curved = shaped === "hipped" && guessed && world.country && /tile/.test(matter ?? ""), [wx, wz] = whole.reduce(([x, z], point) => [x + point[0] / whole.length, z + point[1] / whole.length], [0, 0]), isMine = !cut || (wx >= 0 && wz >= 0 && wx < size && wz < size); // a dome on the border between two tiles is drawn by one of them
     const canPitch = !shaped && !cut && rings.length === 1 && !isPart && (corners.length === 4 || (look.roof.curved && style === STYLE.house && ((around) => Math.abs(signedArea(outer)) / (4 * around.A * around.B) > 0.74)(boxAround(outer))));
     const wantsPitch = PITCHED.has(shape) || (!shape && style === STYLE.house && height < 14 && area > 25 && luck(5) < look.roof.pitched * (average < 9 ? 1 : 0.63) * (!seen?.sharp ? 1 : seen.red > 1.28 ? 1.8 : 0.85));
-    const wantsSlope = !shaped && !cut && !isPart && !pointed && !(canPitch && wantsPitch) && building.prayer !== "mosque"
+    const wantsSlope = (residence && !shaped && !cut && !pointed && rings.length === 1) || !shaped && !cut && !isPart && !pointed && !(canPitch && wantsPitch) && building.prayer !== "mosque"
       && (wantsPitch || PITCHED.has(shape) || (!shape && height < 34 && area < (look.roof.mansard ? 6000 : 1800) && (group ? (!look.roof.cover || style === STYLE.house) && luck(9) < look.roof.sloped : building.prayer && look.roof.pitched > 0.3)));
     // where houses stand wall to wall, or face the street
     const walls = outer.map((a, i) => { const b = outer[(i + 1) % outer.length], [dx, dz, length] = direction(a, b), out = [dz, -dx], side = (t, off) => [a[0] + (b[0] - a[0]) * t + out[0] * off, a[1] + (b[1] - a[1]) * t + out[1] * off]; return { a, dx, dz, out, length, middle: side(0.5, 0), open: cut || [0.25, 0.5, 0.75].filter((t) => world.isBuilt(...side(t, 1.5))).length < 2, street: length > 2.4 && [4, 8, 12].some((off) => world.isStreet(...side(0.5, off))) }; });
     const isMansard = look.roof.mansard && group && wantsSlope && height > 8 && style !== STYLE.house && (!shape || PITCHED.has(shape));
-    const steep = isMansard && inset(outer, walls.map(({ open }) => (open ? 1.35 : 0))), yardRoof = !steep && wantsSlope && rings.length > 1 && slopedRings(rings, height > 14 ? 4.2 : 3), slope = steep || yardRoof || (wantsSlope && rings.length === 1 && shrink(corners, building.prayer ? Math.min(11, Math.sqrt(area) * 0.3) : style === STYLE.house ? Math.sqrt(area) * 0.34 : 2.2));
+    const steep = isMansard && inset(outer, walls.map(({ open }) => (open ? 1.35 : 0))), yardRoof = !steep && wantsSlope && rings.length > 1 && slopedRings(rings, height > 14 ? 4.2 : 3), slope = steep || yardRoof || (wantsSlope && rings.length === 1 && shrink(corners, residence ? 5.5 : building.prayer ? Math.min(11, Math.sqrt(area) * 0.3) : style === STYLE.house ? Math.sqrt(area) * 0.34 : 2.2));
     if (look.parts.court && group && !cut && !isPart && rings.length === 1 && area > 130 && height < 13 && luck(21) < look.parts.court) { const yard = shrink(corners, Math.sqrt(area) * 0.31); if (yard && yard.depth > 2.4 && Math.abs(signedArea(yard.ring)) > 9) rings = [outer, [...yard.ring].reverse()]; } // houses around a yard
     const top = ground + height;
     let eaves = top, roofHeight = 0;
@@ -225,7 +226,7 @@ export function buildMesh(buildings, size, world) {
       eaves = top - roofHeight;
     }
     const parapet = !roofHeight && !isPart && (height > 6 && area > 70 || (look.roof.parapet > 1 && height > 3.4 && area > 24)) ? look.roof.parapet : 0;
-    const bottom = isPart ? ground + base : low - 1, levels = properties.num_floors - (properties.min_floor ?? 0), told = levels > 0 && (eaves - bottom) / levels > 2.3 && (eaves - bottom) / levels < 9 && !estate ? Math.round(((eaves - ground) * levels) / (eaves - bottom)) : 0, floors = Math.max(1, told || Math.round((eaves - ground) / FLOOR[face])), floor = (eaves - ground) / floors;
+    const bottom = isPart ? ground + base : low - 1, levels = properties.num_floors - (properties.min_floor ?? 0), told = levels > 0 && (eaves - bottom) / levels > 2.3 && (eaves - bottom) / levels < 9 && !estate ? Math.round(((eaves - ground) * levels) / (eaves - bottom)) : 0, floors = Math.max(1, told || Math.round((eaves - ground) / (residence ? 5.4 : FLOOR[face]))), floor = (eaves - ground) / floors;
 
     // Walls. Short edges that follow a curve share one run of windows.
     for (const ring of rings) {

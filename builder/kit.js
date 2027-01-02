@@ -3,11 +3,16 @@
 
 const LOOK = { stone: 7, metal: 9, lattice: 6, glass: 3, plain: 5, tiles: 11, roundTiles: 12, seams: 16, thatch: 34, flatRoof: 10, railing: 19, lawn: 35, earth: 36, water: 37, shine: 38, paving: 39, smooth: 40, polished: 41, photo: 42, windows: 26, sash: 22, flats: 1, office: 2, house: 0, mud: 23, boards: 29 };
 const ROOFS = new Set([10, 11, 12, 16, 34]);
+/** A word for a look that does not exist is no reason to lose a whole wing. */
+function unknown(name) { const line = `There is no look "${name}", it became plain. There are: ${Object.keys(LOOK).join(", ")}`; if (!PRINTED.includes(line)) print(line); return "plain"; }
 /** A look may be given by its name as well. */
 const plainVertex = Model.prototype.vertex;
 Model.prototype.vertex = function (point, normal, options = {}) {
-  if (typeof options.style === "string") { if (!(options.style in LOOK)) throw new Error(`There is no look "${options.style}". There are: ${Object.keys(LOOK).join(", ")}`); options = { ...options, style: LOOK[options.style] }; }
-  return plainVertex.call(this, point, normal, options);
+  if (typeof options.style === "string") { if (!(options.style in LOOK)) options = { ...options, style: unknown(options.style) }; options = { ...options, style: LOOK[options.style] }; }
+  const { color, uv } = options; if (!Array.isArray(point) || point.length < 3) throw new Error(`A point must be [x, y, z], this is ${JSON.stringify(point)}`);
+  if (color !== undefined && !(Array.isArray(color) && color.length > 2 && color.slice(0, 3).every(Number.isFinite))) throw new Error(`A colour must be [r, g, b], this is ${JSON.stringify(color)}`);
+  if (uv !== undefined && !(Array.isArray(uv) && uv.every(Number.isFinite))) throw new Error(`uv must be [u, v], this is ${JSON.stringify(uv)}`); if (!Array.isArray(normal)) throw new Error(`A direction must be [x, y, z], this is ${JSON.stringify(normal)}`);
+  return plainVertex.call(this, point, normal, color?.length > 3 ? { ...options, color: color.slice(0, 3) } : options);
 };
 const PRINTED = [], print = (...values) => { if (PRINTED.length < 200) PRINTED.push(values.map((value) => (typeof value === "string" ? value : JSON.stringify(value))).join(" ")); };
 const m = new Model([200, 192, 176], LOOK.stone);
@@ -241,7 +246,7 @@ Clay = class extends Framed {
   note(shape, ...args) { if (this.parts.length >= 500) throw new Error("A figure may have 500 pieces"); this.parts.push({ shape, args, frame: this.frame }); return this; }
   ball(...args) { return this.note("ball", ...args); } limb(...args) { return this.note("limb", ...args); } path(...args) { return this.note("path", ...args); } box(...args) { return this.note("box", ...args); } ring(...args) { return this.note("ring", ...args); } turned(...args) { return this.note("turned", ...args); }
 };
-Model.prototype.add = function (clay, cell, { style = "stone" } = {}) { if (!clay.parts.length) return this; if (!(style in LOOK)) throw new Error(`There is no look "${style}"`); SCULPTURES.push({ color: clay.color, blend: clay.blend, parts: clay.parts, cell, style: LOOK[style], frame: this.frame }); return this; };
+Model.prototype.add = function (clay, cell, { style = "stone" } = {}) { if (!clay.parts.length) return this; if (!(style in LOOK)) style = unknown(style); SCULPTURES.push({ color: clay.color, blend: clay.blend, parts: clay.parts, cell, style: LOOK[style], frame: this.frame }); return this; };
 
 /** What goes out of the sandbox: numbers, nothing else. */
 function RESULT() {

@@ -15,7 +15,7 @@ export async function openStage(site, { url = "http://localhost:8787/anywhere/",
   await page.addStyleTag({ content: "body *:not(canvas):not(:has(canvas)) { visibility: hidden !important }" });
   const field = await page.evaluate(() => { // from now on the camera stands where it is put: no gliding over roofs, no look down to the street, no toy blur
     const { follow } = PL, { shoot } = PL.lens; PL.greeting = null; PL.tilt = () => {};
-    PL.follow = function () { follow.call(this); if (!window.POSE) return; const { eye, at } = POSE; this.controls.target.set(...at); this.camera.position.set(...eye); this.camera.lookAt(...at); this.distance = Math.hypot(...eye.map((value, i) => value - at[i])); this.camera.near = Math.max(0.5, this.distance * 0.01); this.camera.updateProjectionMatrix(); };
+    PL.follow = function () { follow.call(this); if (!window.POSE) return; const { eye, at, wide } = POSE; this.camera.fov = wide ? (2 * Math.atan(Math.tan((wide * Math.PI) / 360) / this.camera.aspect) * 180) / Math.PI : this.fov0 ??= this.camera.fov; this.controls.target.set(...at); this.camera.position.set(...eye); this.camera.lookAt(...at); this.distance = Math.hypot(...eye.map((value, i) => value - at[i])); this.camera.near = Math.max(0.5, this.distance * 0.01); this.camera.updateProjectionMatrix(); };
     PL.lens.shoot = function (scene, camera, options) { return shoot.call(this, scene, camera, { ...options, toy: 0 }); };
     return PL.camera.fov;
   });
@@ -40,11 +40,22 @@ export async function openStage(site, { url = "http://localhost:8787/anywhere/",
     await wait(500);
     return Buffer.from(await page.screenshot({ type: "jpeg", quality }));
   }
+  /** From where a real photograph was taken: `eye` and `at` in metres from the middle of the site, `wide` the horizontal angle of view. */
+  async function match({ eye, at, wide = 60, quality = 82 }, alone = true) {
+    const bare = (is) => page.evaluate((is, alone) => { const way = is ? "disableAll" : "enableAll"; PL.forest.grow ??= PL.forest.update; PL.forest.update = is ? function (camera, now) { return this.grow(camera, now, false); } : PL.forest.grow; const made = new Set([...PL.forest.tiles].flatMap(([key, { meshes }]) => (key.startsWith("made ") ? meshes : []))); for (const { group } of PL.tiles.values()) for (const mesh of group?.children ?? []) if (mesh.isInstancedMesh && !made.has(mesh)) { mesh.layers[way](); if (!is) mesh.layers.set(0); } else if (alone && !mesh.userData.visitor && !made.has(mesh) && mesh.geometry?.attributes.info) mesh.layers[is ? "disableAll" : "enable"](0); }, is, alone); await bare(true); // the page invents its trees: they must not hide what is compared
+    await page.evaluate(({ eye, at, wide, alone }) => {
+      const zero = PL.heightAt(0, 0), to = [at[0], zero + at[1], at[2]], ring = MADE.ring(SITE), within = (x, z) => { let is = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const [a, b] = ring[i], [c, d] = ring[j]; if (b > z !== d > z && x < ((c - a) * (z - b)) / (d - b) + a) is = !is; } return is; };
+      const isFree = ([x, y, z]) => { for (let k = 0; k <= 30; k++) { const t = k / 30, px = x + (to[0] - x) * t, pz = z + (to[2] - z) * t; if (within(px, pz) || Math.hypot(px - to[0], pz - to[2]) < 14 || ring.some(([a, b]) => Math.hypot(a - px, b - pz) < 14)) return true; if (y + (to[1] - y) * t < PL.heightAt(px, pz) + (alone ? 0 : PL.roofAt(px, pz, true)) + 1.2) return false; } return true; };
+      let best = null; for (const near of [1, 0.82, 0.66, 0.5]) for (const up of [0, 3, 7, 12, 18, 26, 36, 50, 70]) { const x = to[0] + (eye[0] - to[0]) * near, z = to[2] + (eye[2] - to[2]) * near, y = Math.max(zero + eye[1], PL.heightAt(x, z) + 1.5) + up, cost = up / Math.hypot(x - to[0], z - to[2]) + (1 - near) * 1.1; if ((!best || cost < best.cost) && isFree([x, y, z])) best = { cost, eye: [x, y, z] }; } // the guess may end up in a hill or behind a house of this town
+      window.POSE = { eye: best?.eye ?? [eye[0], Math.max(zero + eye[1], PL.heightAt(eye[0], eye[2]) + 1.5), eye[2]], at: to, wide };
+    }, { eye, at, wide, alone });
+    await wait(500); const picture = Buffer.from(await page.screenshot({ type: "jpeg", quality })); await bare(false); return picture;
+  }
   /** Where to stand so that the neighbours hide little: near `from` and `up`, or at any side if `free`. Degrees, as in `shoot`. */
   const outlook = ({ from, up, away }, tall = 0, free = false) => page.evaluate(({ from, up, away, tall, free }) => {
     const turn = Math.PI + (from * Math.PI) / 180, first = ((90 - up) * Math.PI) / 180, { tilt, to } = MADE.outlook(SITE, tall, away, turn, [first, first - 0.16, first - 0.34, first - 0.54, first - 0.76].map((one) => Math.max(0.12, one)), free ? undefined : [0, -0.25, 0.25]);
     return { from: ((((to - Math.PI) * 180) / Math.PI) % 360 + 360) % 360, up: 90 - (tilt * 180) / Math.PI };
   }, { from, up, away, tall, free });
   await page.bringToFront();
-  return { page, groundTable, fit, show, shoot, outlook, troubles, close: () => browser.close() };
+  return { page, groundTable, fit, show, shoot, match, outlook, troubles, close: () => browser.close() };
 }
