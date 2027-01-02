@@ -13,11 +13,12 @@ export class Pins {
     const { globe } = this, zoom = (this.drawn = globe.getZoom()), pixels = (512 * 2 ** zoom) / (2 * Math.PI), groups = [];
     for (const one of this.list) {
       const wide = Math.cos(one.lat * RAD), stretch = zoom > 5.5 ? 1 / wide : 1, from = ({ top }) => Math.hypot(((((one.lon - top.lon + 540) % 360) - 180) * RAD * wide), (one.lat - top.lat) * RAD) * stretch, near = groups.find((group) => from(group) * pixels < NEAR);
-      if (near) { near.count++; if (!one.old) near.reach = Math.max(near.reach, from(near)); } else if (!one.old && groups.length < MOST) groups.push({ top: one, count: 1, reach: 0 });
+      if (near) { near.count++; near.ids.push(one.id); if (!one.old) near.reach = Math.max(near.reach, from(near)); } else if (!one.old && groups.length < MOST) groups.push({ top: one, ids: [one.id], count: 1, reach: 0 });
     }
     const kept = new Set(groups.map(({ top }) => top.id));
     for (const [id, pin] of this.pins) if (!kept.has(id)) { this.pins.delete(id); pin.element.classList.add("going"); setTimeout(() => pin.marker.remove(), 260); }
-    for (const { top, count, reach } of groups) { const pin = this.pins.get(top.id) ?? this.#make(top); pin.count = count; pin.reach = reach; pin.badge.textContent = count > 999 ? "999+" : count; pin.element.classList.toggle("many", count > 1); pin.element.setAttribute("aria-label", count > 1 ? `${count} changes here, such as “${top.wish}”` : `“${top.wish}”, made by ${top.by?.name ?? "somebody"}`); }
+    for (const { top, ids, count, reach } of groups) { const pin = this.pins.get(top.id) ?? this.#make(top); pin.ids = ids; pin.count = count; pin.reach = reach; pin.badge.textContent = count > 999 ? "999+" : count; pin.element.classList.toggle("many", count > 1); pin.element.setAttribute("aria-label", count > 1 ? `${count} changes here, such as “${top.wish}”` : `“${top.wish}”, made by ${top.by?.name ?? "somebody"}`); }
+    this.show(this.lit);
   }
   #make(one) {
     const element = document.createElement("button"), badge = document.createElement("span"), body = document.createElement("span"), picture = new Image(); element.type = "button"; element.className = "pin"; element.title = one.wish ?? ""; body.className = "body"; badge.className = "count";
@@ -27,6 +28,8 @@ export class Pins {
     for (const kind of ["pointerdown", "mousedown", "touchstart", "dblclick"]) element.addEventListener(kind, (event) => event.stopPropagation(), { passive: true });
     const pin = { element, badge, count: 1, marker: new Marker({ element, anchor: "bottom", opacityWhenCovered: "0" }).setLngLat([one.lon, one.lat]).addTo(this.globe) }; this.pins.set(one.id, pin); return pin;
   }
+  /** Opens a card over the spot of `one`. */
+  over(element, one) { return new Marker({ element, anchor: "bottom", offset: [0, -86], opacityWhenCovered: "0" }).setLngLat([one.lon, one.lat]).addTo(this.globe); }
   /** Lifts one pin out for a while, the one that a card is talking about. */
-  show(id) { for (const [key, { element }] of this.pins) element.classList.toggle("lit", key === id); }
+  show(id) { this.lit = id; for (const { element, ids } of this.pins.values()) element.classList.toggle("lit", !!ids?.includes(id)); }
 }

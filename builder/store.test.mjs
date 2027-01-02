@@ -37,3 +37,7 @@ test("when it is only crowded at the AI, it is asked again; the account counts a
   assert.equal(isCrowded(said), true); assert.equal(isEmpty(said), false); let asked = 0; const crowded = { code: 402, message: "busy", metadata: { limit_source: "openrouter_in_flight_budget" } };
   assert.equal(await patiently(() => { if (++asked < 3) fail(crowded); return asked; }, [0, 0]), 3); await assert.rejects(patiently(() => fail(crowded), [0]), /busy/); asked = 0; await assert.rejects(patiently(() => { asked++; fail({ code: 500, message: "broken" }); }, [0, 0]), /broken/); assert.equal(asked, 1);
 });
+test("viewpoints that name the height last are turned upright, others stay", async () => {
+  const { upright } = await import("./study.js"), good = [{ photo: 1, eye: [32, 2.5, 32], at: [0, 13, 0], wide: 60 }, { photo: 2, eye: [-40, -12, -90], at: [0, 10, 0], wide: 60 }];
+  assert.deepEqual(upright(good), good); assert.deepEqual(upright([{ photo: 2, eye: [-98, -117, 3.8], at: [-85, -101, 8] }, { photo: 1, eye: [-95, -8, 7], at: [-20, 80, 12] }]).map(({ eye, at }) => [eye, at]), [[[-98, 3.8, -117], [-85, 8, -101]], [[-95, 7, -8], [-20, 12, 80]]]); assert.deepEqual(upright(), []);
+});

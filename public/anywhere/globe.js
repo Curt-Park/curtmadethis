@@ -54,8 +54,8 @@ export function makeGlobe(container) {
   };
   const stop = () => { spinning = false; };
   for (const event of ["pointerdown", "wheel"]) map.getContainer().addEventListener(event, stop, { passive: true });
-  /** Shows another side of the globe, as long as nobody has touched it. */
-  let untouched = !still.matches; for (const event of ["pointerdown", "wheel"]) addEventListener(event, () => { untouched = false; }, { passive: true, once: true });
-  const turnTo = (lng, lat) => { if (!untouched || Math.abs(map.getZoom() - wholeGlobe()) > 0.3) return; stop(); map.easeTo({ center: [lng, Math.max(-28, Math.min(38, lat * 0.75))], duration: 2600, easing: (t) => t * t * (3 - 2 * t) }); };
+  /** Shows another side of the globe, unless somebody is just moving it. True if it turns. */
+  let touched = -1e9; for (const event of ["pointerdown", "wheel", "touchend"]) map.getContainer().addEventListener(event, () => { touched = performance.now(); }, { passive: true });
+  const turnTo = (lng, lat) => { if (performance.now() - touched < 14000 || Math.abs(map.getZoom() - Math.log2(Math.cos((map.getCenter().lat * Math.PI) / 180) / Math.cos((24 * Math.PI) / 180)) - wholeGlobe()) > 0.3) return false; /* the same globe has a smaller zoom when a high latitude is in the middle */ stop(); const center = [lng, Math.max(-24, Math.min(54, lat * 0.75 + (innerWidth < 700 ? 24 : 17)))]; if (still.matches) map.jumpTo({ center }); else map.easeTo({ center, duration: 2400, easing: (t) => t * t * (3 - 2 * t) }); return true; };
   return Object.assign(map, { rest: stop, wholeGlobe, turnTo });
 }

@@ -57,7 +57,7 @@ export async function openStage(site, { url = "http://localhost:8787/anywhere/",
     for (const [x, y, z] of points) {
       const p = camera.position.clone().set(x, zero + y, z).project(camera); if (p.z > 1 || Math.abs(p.x) > 1) continue; if (p.y > 1) cut++; if (Math.abs(p.y) > 1) continue; inside++; let isFree = true;
       for (let k = 1; k < 40 && isFree; k++) { const t = k / 40, px = eye[0] + (x - eye[0]) * t, pz = eye[2] + (z - eye[2]) * t; if (Math.hypot(px - x, pz - z) < 16) break; const roof = own(px, pz) ? 0 : PL.roofAt(px, pz, true); if (roof > 1 && eye[1] + (zero + y - eye[1]) * t < PL.heightAt(px, pz) + roof * 0.9) isFree = false; } if (isFree) clear++;
-    } return { inside: inside / points.length, clear: inside ? clear / inside : 0, cut: cut / points.length };
+    } return { inside: inside / points.length, clear: inside ? clear / inside : 0, cut: cut / points.length, steep: (Math.asin((eye[1] - POSE.at[1]) / Math.hypot(...eye.map((value, i) => value - POSE.at[i]))) * 180) / Math.PI };
   }, points);
   /** Where to stand so that the neighbours hide little: near `from` and `up`, or at any side if `free`. Degrees, as in `shoot`. */
   const outlook = ({ from, up, away }, tall = 0, free = false) => page.evaluate(({ from, up, away, tall, free }) => {
