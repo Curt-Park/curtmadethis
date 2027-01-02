@@ -15,6 +15,14 @@ const MODEL = "deepseek/deepseek-v4.1-flash-1214", PRICES = { [MODEL]: [0.25, 1,
 const guide = readFileSync(new URL("./guide.md", import.meta.url), "utf8");
 const TASKS = { replace: "Task: build anew. The old building has made room.", add: "Task: add. Everything around stays as it is." };
 
+/** Where its own picture is taken from: what is long, such as a castle or a greenhouse, from its broad side, and as near as the wide picture allows. */
+export function portrait(site, { mesh, box: { low, high } }, front, fit) {
+  const k = Math.cos((site.lat * Math.PI) / 180) * 111320, ring = site.rings[0].map(([lon, lat]) => [(lon - site.lon) * k, (site.lat - lat) * 110574]), mean = [0, 1].map((i) => ring.reduce((sum, p) => sum + p[i], 0) / ring.length);
+  const along = Math.atan2(2 * ring.reduce((sum, [x, z]) => sum + (x - mean[0]) * (z - mean[1]), 0), ring.reduce((sum, [x, z]) => sum + (x - mean[0]) ** 2 - (z - mean[1]) ** 2, 0)) / 2, span = (turn) => { const all = ring.map(([x, z]) => x * Math.cos(turn) + z * Math.sin(turn)); return Math.max(...all) - Math.min(...all); }, long = span(along), deep = span(along + Math.PI / 2), isLong = site.mode === "replace" && long > deep * 2;
+  const wanted = facing(mesh) ?? front ?? 205, across = (((along * 180) / Math.PI) % 180 + 180) % 180, apart = (side) => Math.abs(((((side - wanted) % 360) + 540) % 360) - 180), from = isLong && facing(mesh) === null ? [across, across + 180].sort((a, b) => apart(a) - apart(b))[0] : wanted, tall = high[1] - low[1], up = isLong ? 24 : 15, lean = (up * Math.PI) / 180; // north is 0 and x points east: the side across a line along x is 0 or 180
+  const wide = isLong ? long : Math.hypot(high[0] - low[0], high[2] - low[2]), back = isLong ? deep : Math.hypot(high[0] - low[0], high[2] - low[2]) * 0.7;
+  return { from, up, away: Math.max(8, fit(Math.max(wide / 1.7, tall * Math.cos(lean) + back * Math.sin(lean))) * 1.08) };
+}
 /** The side that screens and pictures look to, in degrees clockwise from north, or null. */
 export function facing({ positions: p, looks, index }) {
   let east = 0, south = 0, all = 0, double = [0, 0];
@@ -120,7 +128,7 @@ export async function build({ name, site, wish, subject = site.title, where = ""
     writeFileSync(`${folder}/program.js`, code); emit("mesh", { mesh: made.mesh, standing: Infinity });
 
     // 4. Its portrait, for the card that is shared.
-    await stage.show(made.mesh); await stage.page.setViewport({ width: 1200, height: 630 }); const { low, high } = made.box, middle = low.map((value, i) => (value + high[i]) / 2); const away = Math.max(8, stage.fit(Math.hypot(...low.map((value, i) => high[i] - value))) * 0.92); emit("picture", { data: await photograph({ ...(await stage.outlook({ from: facing(made.mesh) ?? front ?? 205, up: 15, away }, high[1], true)), away, at: middle }, "portrait") });
+    await stage.show(made.mesh); await stage.page.setViewport({ width: 1200, height: 630 }); const { low, high } = made.box, middle = low.map((value, i) => (value + high[i]) / 2); const { from, up, away } = portrait(site, made, front, stage.fit); emit("picture", { data: await photograph({ ...(await stage.outlook({ from, up, away }, high[1], true)), away, at: middle }, "portrait") });
     const result = { name, model: modelName, seconds: seconds(), ...spent, total: total(), triangles: made.triangles, scores, summary: finished, sources: [...sources] };
     writeFileSync(`${folder}/result.json`, JSON.stringify(result, null, 1)); writeFileSync(`${folder}/messages.json`, JSON.stringify(agent.state.messages, (key, value) => (key === "data" && typeof value === "string" && value.length > 400 ? "…" : value), 1)); note(JSON.stringify({ ...result, sources: sources.size }));
     emit("done", { front: facing(made.mesh) ?? front, summary: finished, sources: result.sources, seconds: result.seconds, total: result.total, score: best.score }); return result;

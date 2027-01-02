@@ -10,6 +10,8 @@ const open = (text, Kind) => new Kind(Uint8Array.from(atob(text), (c) => c.charC
 export const unpack = ({ p, n, u, l, i, t }) => ({ p: open(p, Float32Array), n: open(n, Int8Array), uv: open(u, Float32Array), look: open(l, Uint8Array), index: open(i, Uint32Array), trees: t ? open(t, Float32Array) : null });
 const parts = (model) => ({ p: new Float32Array(model.positions), n: Int8Array.from(model.normals, (value) => value * 127), uv: new Float32Array(model.uvs), look: new Uint8Array(model.looks), index: new Uint32Array(model.index) });
 
+/** How far a point is from an outline. */
+const beside = (ring, x, z) => Math.min(...ring.map(([ax, az], i) => { const [bx, bz] = ring[(i + 1) % ring.length], dx = bx - ax, dz = bz - az, t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(ax + dx * t - x, az + dz * t - z); }));
 /** Keeps what stands in one place, by name. */
 export class Made {
   solids = new Map();
@@ -31,9 +33,12 @@ export class Made {
         const { position, info } = mesh.geometry?.attributes ?? {}; if (!position || !info || mesh.userData.visitor || mesh.isInstancedMesh) continue;
         const houses = new Map(), P = position.array, I = info.array, pad = 90; // points of one house share a seed
         for (let i = 0; i < position.count; i++) { const x = P[i * 3] + left, z = P[i * 3 + 2] + top; if (x < west - pad || x > east + pad || z < north - pad || z > south + pad) continue; const seed = I[i * 3 + 2]; let list = houses.get(seed); if (!list) houses.set(seed, (list = [])); let one = list.find((house) => Math.hypot(house.x / house.n - x, house.z / house.n - z) < pad); if (!one) list.push((one = { x: 0, z: 0, n: 0, points: [] })); one.x += x; one.z += z; one.n++; one.points.push(i); }
-        const gone = []; for (const list of houses.values()) for (const { x, z, n, points } of list) { if (inside(ring, x / n, z / n)) for (const i of points) gone.push(i); else if (points.length > 4000) for (const i of points) if (inside(ring, P[i * 3] + left, P[i * 3 + 2] + top)) gone.push(i); }
+        const isFront = !!mesh.geometry.attributes.height, gone = [], cut = new Set(); // a house that reaches far beyond the site is a palace of many wings: only the faces that belong to the site go
+        if (isFront) for (const list of houses.values()) for (const { points } of list) for (const i of points) { const x = P[i * 3] + left, z = P[i * 3 + 2] + top; if (inside(ring, x, z) || beside(ring, x, z) < 1.7) gone.push(i); } // shop windows hang on the walls
+        if (!isFront) for (const list of houses.values()) for (const { x, z, n, points } of list) { let [w, e, no, so] = [1e9, -1e9, 1e9, -1e9]; for (const i of points) { const px = P[i * 3] + left, pz = P[i * 3 + 2] + top; w = Math.min(w, px); e = Math.max(e, px); no = Math.min(no, pz); so = Math.max(so, pz); } const beyond = Math.max(west - w, e - east, north - no, so - south); if (points.length > 4000 || (beyond > 25 && beyond > Math.max(east - west, south - north) * 0.25)) for (const i of points) cut.add(i); else if (inside(ring, x / n, z / n)) for (const i of points) gone.push(i); }
+        if (cut.size) { const { index } = mesh.geometry, N = mesh.geometry.attributes.normal, all = index.array, out = new Set(); for (let t = 0; t < all.length; t += 3) { const [a, b, c] = [all[t], all[t + 1], all[t + 2]]; if (!cut.has(a)) continue; const x = (P[a * 3] + P[b * 3] + P[c * 3]) / 3 + left - N.getX(a) * 0.6, z = (P[a * 3 + 2] + P[b * 3 + 2] + P[c * 3 + 2]) / 3 + top - N.getZ(a) * 0.6; const ys = [P[a * 3 + 1], P[b * 3 + 1], P[c * 3 + 1]], small = Math.max(...ys) - Math.min(...ys) < 4.6; if (inside(ring, x, z) || (small && [a, b, c].every((i) => beside(ring, P[i * 3] + left, P[i * 3 + 2] + top) < 2))) out.add(a).add(b).add(c); } gone.push(...out); } // half a step into the wall: that tells whose wall it is where two wings touch; shop fronts and signs hang just outside
         if (!gone.length) continue;
-        const from = gone.map((i) => P[i * 3 + 1]), began = performance.now(), deep = gone.reduce((most, i) => Math.max(most, I[i * 3]), 0) + 3, instant = !slow || calm.matches;
+        const from = gone.map((i) => P[i * 3 + 1]), began = performance.now(), deep = isFront ? 6 : gone.reduce((most, i) => Math.max(most, I[i * 3]), 0) + 3, instant = !slow || calm.matches;
         const sink = () => { const t = instant ? 1 : Math.min(1, (performance.now() - began) / 1100); gone.forEach((i, k) => { P[i * 3 + 1] = from[k] - deep * t * t - (t === 1 ? 60 : 0); }); position.needsUpdate = true; place.renderer.shadowMap.needsUpdate = true; if (t < 1) requestAnimationFrame(sink); }; sink();
       }
     }

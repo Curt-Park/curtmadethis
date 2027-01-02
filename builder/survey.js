@@ -54,6 +54,13 @@ function house({ ring, tags, parts = [] }) {
   const list = [{ id: "own", tags: words(tags), lines: [line(ring)] }, ...parts.slice(0, 120).map((part) => ({ id: "part", tags: { ...words(part.tags), building: undefined, "building:part": "yes" }, lines: [line(part.ring)] }))], found = describe(list, "own");
   return { id: `house-${name(found.lat, found.lon)}`, mode: "replace", label: found.title || "This building", ...found };
 }
+/** The wing of a big building that is pointed at, if the map knows its wings: only that makes room. */
+function wing({ ring, tags, parts = [] }, lat, lon) {
+  const local = metresFrom(lat, lon), shape = (one) => line(one.ring).map(local), whole = size(shape({ ring })); if (whole < 1500) return [];
+  const mine = parts.slice(0, 200).filter((part) => !(part.tags.min_height > 3)).map((part) => ({ part, own: shape(part) })).filter(({ own }) => size(own) > 60 && size(own) < whole * 0.6 && inside(own, 0, 0)).sort((a, b) => size(a.own) - size(b.own))[0]; if (!mine) return [];
+  const found = house({ ...mine.part, tags: { ...mine.part.tags, class: mine.part.tags.class ?? tags.class } }), of = plainWords(tags["@name"]) || "a big building", near = metresFrom(found.lat, found.lon), beside = parts.slice(0, 200).filter((part) => part !== mine.part).map((part) => ({ part, own: line(part.ring).map(near) })).filter(({ own }) => Math.min(...own.map((p) => Math.hypot(...p))) < found.reach + 15).slice(0, 14);
+  return [{ ...found, id: found.id.replace("house", "wing"), label: found.title || "Only this part", facts: `${found.facts}\nIt is one part of ${of}. Only this part is built anew; the others stay and may touch it, do not build them again:\n${beside.map(({ part, own }) => `- ${part.tags["@name"] ? `${plainWords(part.tags["@name"])}, ` : ""}${part.tags.height ? `${part.tags.height} m high` : "height unknown"}: ${JSON.stringify(thin(own, 1.5).map((p) => p.map(Math.round)))}`).join("\n")}`.slice(0, 9000) }];
+}
 /** Ground that gets something new, while everything around it stays. */
 function spot({ lat, lon, ring, reach, label, title = "", kind, seen }) {
   const local = metresFrom(lat, lon), short = (points, most) => JSON.stringify(thin(points.map(local), most).map((p) => p.map((value) => Math.round(value * 10) / 10)));
@@ -81,7 +88,7 @@ export function sameAs({ id, mode, label, lat, lon, reach, rings, wish }) {
 export async function sitesAt(lat, lon, seen = {}, quick = false) {
   if (!(Math.abs(lon) <= 180 && Math.abs(lat) <= 85)) throw new Error("Not on Earth");
   const out = [], thing = seen.thing && { name: plainWords(seen.thing.name), kind: plainWords(seen.thing.kind, 30) };
-  if (seen.building) out.push(house(seen.building));
+  if (seen.building) out.push(...wing(seen.building, lat, lon), house(seen.building));
   if (seen.land) { const ring = line(seen.land.ring), lats = ring.map((p) => p.lat), lons = ring.map((p) => p.lon), at = { lat: (Math.min(...lats) + Math.max(...lats)) / 2, lon: (Math.min(...lons) + Math.max(...lons)) / 2 }, reach = Math.max(...ring.map(metresFrom(at.lat, at.lon)).map((p) => Math.hypot(...p))), kind = plainWords(seen.land.kind, 30).replace(/_/g, " "); if (reach < 200) out.push(spot({ ...at, ring, reach, label: LANDS[seen.land.kind] ?? `The whole ${kind}`, kind: `The visitor means this piece of land, on the map a ${kind}.`, seen })); }
   for (const [reach, label] of [[9, thing ? thing.name : "Just this spot"], [30, "Around here"], [75, "The whole neighbourhood"]]) { const at = openGround(lat, lon, reach, seen); out.push(spot({ lat: at.lat, lon: at.lon, ring: circle(at.lat, at.lon, reach), reach, label, title: reach === 9 && thing ? thing.name : "", kind: `The visitor points at [0, 0]${at.moved ? " (moved from the roof of a house to the open ground beside it)" : ""}${thing ? `, where the map has "${thing.name}" (${thing.kind})` : ""}. ${reach === 9 ? "One thing is meant that stands here, such as a statue, a sign, a tree or a fountain." : reach === 30 ? "What is meant is this corner, about 30 m around." : "What is meant is the mood of the whole place, about 75 m around: many small things, well spread."}`, seen })); }
   if (quick) return out;
