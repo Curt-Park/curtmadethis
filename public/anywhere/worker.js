@@ -351,6 +351,10 @@ async function tile({ id, x, y }) {
   const houseAt = (px, pz) => rows.get(Math.floor(px / ROW) * 1000 + Math.floor(pz / ROW))?.find(({ edge, rings: [ring] }) => px >= edge[0] && pz >= edge[1] && px <= edge[2] && pz <= edge[3] && inside(ring, px, pz));
   for (const { name, x: px, z: pz } of shops) { const house = houseAt(px, pz) ?? [[4, 0], [-4, 0], [0, 4], [0, -4]].map(([dx, dz]) => houseAt(px + dx, pz + dz)).find(Boolean); if (house) (house.shops ??= []).push(name ?? ""); }
   for (const { sub, x: px, z: pz } of prayers) { const house = houseAt(px, pz); if (house && !house.properties.building_id && !house.solemn?.startsWith("stone") && !house.hall) house.prayer = sub === "muslim" ? "mosque" : sub === "christian" ? "church" : null; }
+  for (const one of buildings) { // something narrow that stands alone is a kiosk, an air shaft or the way down to the subway, not a slice of the towers around it
+    const { edge: [west, north, east, south], rings: [ring], area } = one; if (one.measured || one.base || one.properties.building_id || one.height < 6 || area > 200 || west < 5 || north < 5 || east > size - 5 || south > size - 5) continue;
+    const long = Math.max(...ring.map(([ax, az]) => Math.max(...ring.map(([bx, bz]) => Math.hypot(bx - ax, bz - az))))), narrow = area / long; if (narrow < 6 && !buildings.some((other) => other !== one && other.edge[0] < east + 4 && other.edge[2] > west - 4 && other.edge[1] < south + 4 && other.edge[3] > north - 4)) one.height = Math.max(3.4, narrow * 1.1);
+  }
   for (const building of buildings) { const { class: kind, has_parts } = building.properties; if (!building.hall && !building.base && !has_parts && !building.properties.building_id) building.prayer ??= kind === "mosque" ? "mosque" : ["church", "cathedral", "chapel"].includes(kind) ? "church" : null; if (building.prayer && building.height > 60) building.prayer = null; }
 
   const estates = look.estates || [FACE.slab, FACE.panel].includes(look.faces.tower) ? estatesOf(buildings) : [];
@@ -434,9 +438,11 @@ async function tile({ id, x, y }) {
   const across = Math.ceil(size / 8), roofs = new Uint16Array(across * across); // how high the camera has to stay, per 8 m
   for (const { rings: [ring], height } of buildings) {
     const xs = ring.map((point) => point[0]), zs = ring.map((point) => point[1]);
+    const raise = (i, j) => { if (i >= 0 && j >= 0 && i < across && j < across && height > roofs[j * across + i]) roofs[j * across + i] = height; }; let isSeen = false;
     for (let j = Math.max(0, Math.floor(Math.min(...zs) / 8)); j <= Math.min(across - 1, Math.max(...zs) / 8); j++) for (let i = Math.max(0, Math.floor(Math.min(...xs) / 8)); i <= Math.min(across - 1, Math.max(...xs) / 8); i++) {
-      if (height > roofs[j * across + i] && inside(ring, i * 8 + 4, j * 8 + 4)) roofs[j * across + i] = height;
+      if (inside(ring, i * 8 + 4, j * 8 + 4)) { isSeen = true; raise(i, j); }
     }
+    if (!isSeen) ring.forEach(([ax, az], i) => { const [bx, bz] = ring[(i + 1) % ring.length], steps = Math.ceil(Math.hypot(bx - ax, bz - az) / 4) || 1; for (let k = 0; k < steps; k++) raise(Math.floor((ax + ((bx - ax) * k) / steps) / 8), Math.floor((az + ((bz - az) * k) / steps) / 8)); }); // so narrow that it slips between the middles
   }
   for (const { rings, x: vx, z: vz, field, closed, height } of venues) for (const ring of rings) { // the camera stays above the stands as well
     const own = here2(ring), xs = own.map((point) => point[0]), zs = own.map((point) => point[1]), high = Math.max(18, height, closed ? 40 : 0);
