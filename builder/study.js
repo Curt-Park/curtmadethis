@@ -1,12 +1,13 @@
 // Before anything is built: the right photographs, and a plan of what stands where. What is wrong here stays wrong, so this is where care pays.
-import { fail, within } from "./purse.js";
+import { fail, patiently, within } from "./purse.js";
 import { openImage, searchImages, searchWeb } from "./research.js";
 
 const AGENT = "building-sketcher/0.1 (automated reader)", clean = (text) => String(text ?? "").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
 const soon = (promise, time, otherwise) => Promise.race([promise, new Promise((resolve) => setTimeout(resolve, time, otherwise))]).catch(() => otherwise);
 
 /** One question to a model that can see. Gives the JSON it answers with. */
-export async function ask({ model, system, content, effort = "medium", most = 12000, time = 150000, spend = () => {}, order, mend = true }) {
+export const ask = (question) => patiently(() => askOnce(question), question.waits);
+async function askOnce({ model, system, content, effort = "medium", most = 12000, time = 150000, spend = () => {}, order, mend = true }) {
   const response = await fetch("https://openrouter.ai/api/v1/chat/completions", { method: "POST", headers: { Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`, "Content-Type": "application/json" }, signal: within(time),
     body: JSON.stringify({ model, max_tokens: most, usage: { include: true }, reasoning: { effort }, ...(order && { provider: { order } }), messages: [{ role: "system", content: system }, { role: "user", content }] }) });
   const answer = await response.json(), bad = answer.error ?? answer.choices?.[0]?.error; if (bad) fail(bad); spend(answer.usage?.cost ?? 0, answer.usage);

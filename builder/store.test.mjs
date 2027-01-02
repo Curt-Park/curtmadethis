@@ -32,3 +32,8 @@ test("a build can be stopped by its maker only, and what made room for it stands
   const one = store.begin("b", site(), "billboard", "Town"); assert.equal(store.building("b")[0].id, one); store.stand(one); assert.deepEqual(store.near(10, 20).map((m) => m.wish), ["billboard"]); assert.equal(store.stop(one, "a"), null); assert.deepEqual(store.stop(one, "b"), [old]);
   assert.deepEqual(store.near(10, 20).map((m) => m.wish), ["snowman"]); assert.equal(store.card(one), undefined); assert.deepEqual(store.building("b"), []); assert.equal(store.busy("b"), 0); assert.equal(store.stop(old, "a"), null);
 });
+test("when it is only crowded at the AI, it is asked again; the account counts as much as the key", async () => {
+  const { isEmpty, isCrowded, fail, patiently } = await import("./purse.js"), said = '402 {"type":"error","error":{"message":"This request would exceed your available credits given your current in-flight requests."},"metadata":{"reason":"in_flight_budget_exhausted","limit_source":"openrouter_in_flight_budget"}}';
+  assert.equal(isCrowded(said), true); assert.equal(isEmpty(said), false); let asked = 0; const crowded = { code: 402, message: "busy", metadata: { limit_source: "openrouter_in_flight_budget" } };
+  assert.equal(await patiently(() => { if (++asked < 3) fail(crowded); return asked; }, [0, 0]), 3); await assert.rejects(patiently(() => fail(crowded), [0]), /busy/); asked = 0; await assert.rejects(patiently(() => { asked++; fail({ code: 500, message: "broken" }); }, [0, 0]), /broken/); assert.equal(asked, 1);
+});

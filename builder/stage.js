@@ -14,8 +14,8 @@ export async function openStage(site, { url = "http://localhost:8787/anywhere/",
   await wait(5000);
   await page.addStyleTag({ content: "body *:not(canvas):not(:has(canvas)) { visibility: hidden !important }" });
   const field = await page.evaluate(() => { // from now on the camera stands where it is put: no gliding over roofs, no look down to the street, no toy blur
-    const { follow } = PL, { shoot } = PL.lens; PL.greeting = null; PL.tilt = () => {};
-    PL.follow = function () { follow.call(this); if (!window.POSE) return; const { eye, at, wide } = POSE; this.camera.fov = wide ? (2 * Math.atan(Math.tan((wide * Math.PI) / 360) / this.camera.aspect) * 180) / Math.PI : this.fov0 ??= this.camera.fov; this.controls.target.set(...at); this.camera.position.set(...eye); this.camera.lookAt(...at); this.distance = Math.hypot(...eye.map((value, i) => value - at[i])); this.camera.near = Math.max(0.5, this.distance * 0.01); this.camera.updateProjectionMatrix(); };
+    const { follow } = PL, { shoot } = PL.lens; PL.greeting = null; PL.fov0 = PL.camera.fov; PL.tilt = () => {};
+    PL.follow = function () { follow.call(this); if (!window.POSE) return; const { eye, at, wide } = POSE; this.camera.fov = wide ? (2 * Math.atan(Math.tan((wide * Math.PI) / 360) / this.camera.aspect) * 180) / Math.PI : this.fov0; this.controls.target.set(...at); this.camera.position.set(...eye); this.camera.lookAt(...at); this.distance = Math.hypot(...eye.map((value, i) => value - at[i])); this.camera.near = Math.max(0.5, this.distance * 0.01); this.camera.updateProjectionMatrix(); };
     PL.lens.shoot = function (scene, camera, options) { return shoot.call(this, scene, camera, { ...options, toy: 0 }); };
     return PL.camera.fov;
   });
@@ -51,11 +51,19 @@ export async function openStage(site, { url = "http://localhost:8787/anywhere/",
     }, { eye, at, wide, alone });
     await wait(500); const picture = Buffer.from(await page.screenshot({ type: "jpeg", quality })); await bare(false); return picture;
   }
+  /** What the last picture shows of these points of the model: the part that is inside the frame, how much of that no house hides, and how much is cut off at the top. */
+  const sight = (points) => page.evaluate((points) => {
+    const { eye } = POSE, zero = PL.heightAt(0, 0), ring = MADE.ring(SITE), own = (x, z) => { let is = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const [a, b] = ring[i], [c, d] = ring[j]; if (b > z !== d > z && x < ((c - a) * (z - b)) / (d - b) + a) is = !is; } return is; }, { camera } = PL; let inside = 0, clear = 0, cut = 0; camera.updateMatrixWorld();
+    for (const [x, y, z] of points) {
+      const p = camera.position.clone().set(x, zero + y, z).project(camera); if (p.z > 1 || Math.abs(p.x) > 1) continue; if (p.y > 1) cut++; if (Math.abs(p.y) > 1) continue; inside++; let isFree = true;
+      for (let k = 1; k < 40 && isFree; k++) { const t = k / 40, px = eye[0] + (x - eye[0]) * t, pz = eye[2] + (z - eye[2]) * t; if (Math.hypot(px - x, pz - z) < 16) break; const roof = own(px, pz) ? 0 : PL.roofAt(px, pz, true); if (roof > 1 && eye[1] + (zero + y - eye[1]) * t < PL.heightAt(px, pz) + roof * 0.9) isFree = false; } if (isFree) clear++;
+    } return { inside: inside / points.length, clear: inside ? clear / inside : 0, cut: cut / points.length };
+  }, points);
   /** Where to stand so that the neighbours hide little: near `from` and `up`, or at any side if `free`. Degrees, as in `shoot`. */
   const outlook = ({ from, up, away }, tall = 0, free = false) => page.evaluate(({ from, up, away, tall, free }) => {
     const turn = Math.PI + (from * Math.PI) / 180, first = ((90 - up) * Math.PI) / 180, { tilt, to } = MADE.outlook(SITE, tall, away, turn, [first, first - 0.16, first - 0.34, first - 0.54, first - 0.76].map((one) => Math.max(0.12, one)), free ? undefined : [0, -0.25, 0.25]);
     return { from: ((((to - Math.PI) * 180) / Math.PI) % 360 + 360) % 360, up: 90 - (tilt * 180) / Math.PI };
   }, { from, up, away, tall, free });
   await page.bringToFront();
-  return { page, groundTable, fit, show, shoot, match, outlook, troubles, close: () => browser.close() };
+  return { page, groundTable, fit, show, shoot, match, outlook, sight, troubles, close: () => browser.close() };
 }

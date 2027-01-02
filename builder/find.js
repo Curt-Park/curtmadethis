@@ -14,7 +14,7 @@ const apart = (a, b) => Math.hypot((a.lat - b.lat) * 111, (a.lon - b.lon) * 111 
 
 /** Gives { here } or { lat, lon, title, why }. `view`: what the visitor looks at, about 1 km exactly, or null. */
 export async function find({ wish, view = null, standing = [], hasPicture = false, spend = () => {}, model = "anthropic/claude-sonnet-5.6" }) {
-  const found = await ask({ model, system: TASK, effort: "low", most: 1500, time: 30000, spend, content: [{ type: "text", text: JSON.stringify({ wish, ...(hasPicture && { with_a_picture: true }), ...(standing.length && { standing_here: standing.map((one, i) => `${i}: "${one.wish}"`) }), looking_at: view ? { title: view.title, lat: view.lat, lon: view.lon } : "the whole globe" }) }] });
+  const found = await ask({ model, system: TASK, effort: "low", most: 1500, time: 30000, waits: [2, 5], spend, content: [{ type: "text", text: JSON.stringify({ wish, ...(hasPicture && { with_a_picture: true }), ...(standing.length && { standing_here: standing.map((one, i) => `${i}: "${one.wish}"`) }), looking_at: view ? { title: view.title, lat: view.lat, lon: view.lon } : "the whole globe" }) }] });
   const guess = { lat: Number(found.lat), lon: Number(found.lon) }, isSure = Number.isFinite(guess.lat) && Number.isFinite(guess.lon) && Math.abs(guess.lat) <= 84 && Math.abs(guess.lon) <= 180, title = String(found.title ?? "").slice(0, 60), why = String(found.why ?? "").slice(0, 200);
   if (Number.isInteger(found.changes) && standing[found.changes]) return { changes: found.changes, gone: found.gone === true, why }; if (view && found.here === true) return { here: true, why }; let spot = isSure ? guess : null;
   if (found.query) try { // the map knows it better than a memory does

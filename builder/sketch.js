@@ -1,6 +1,6 @@
 // The first minute: a few photographs, one answer, and the building rises while the program is still being written.
 import { readFileSync } from "node:fs";
-import { fail, within } from "./purse.js";
+import { fail, patiently, within } from "./purse.js";
 import { openImage, openPage, searchWeb } from "./research.js";
 import { room, run } from "./sandbox.js";
 
@@ -84,7 +84,8 @@ export async function dossier(title, shrink, patience, spend) {
 }
 
 /** Calls `show(result, code)` again and again with more of the building. */
-export async function sketch({ site, wish, subject = site.title, where = "", task = "", groundTable, shrink, show, note, spend, model = "moonshotai/kimi-k3.2-flash", effort = "low", photos, own = null, plan = null }) {
+export const sketch = (question) => patiently(() => sketchOnce(question));
+async function sketchOnce({ site, wish, subject = site.title, where = "", task = "", groundTable, shrink, show, note, spend, model = "moonshotai/kimi-k3.2-flash", effort = "low", photos, own = null, plan = null }) {
   photos ??= await glance(subject, shrink, 7000, (cost) => spend({ cost })); note(`${photos.length} photographs for the sketch`);
   const words = `The place: ${where ? `${where}, ` : ""}latitude ${site.lat.toFixed(5)}, longitude ${site.lon.toFixed(5)}. The visitor points at: ${site.label ?? site.title}.\nThe wish: "${wish}"\n${task}\n\nWhat the open map knows, as [x, z] in metres from the middle of the site:\n${site.facts}\n\n${photos.length ? `Photographs found for "${subject}" (some may show something else): ${photos.map((photo) => photo.title).join("; ")}` : "There are no photographs."}${own ? `\n\n${OWN}` : ""}${plan ? `\n\n${planned(plan)}` : ""}`;
   const response = await fetch("https://openrouter.ai/api/v1/chat/completions", { method: "POST", headers: { Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`, "Content-Type": "application/json" }, signal: within(300000),
