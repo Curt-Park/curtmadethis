@@ -29,6 +29,6 @@ test("an empty AI budget is recognised, other trouble is not", async () => {
 });
 test("a build can be stopped by its maker only, and what made room for it stands again", () => {
   const store = fresh(); for (const id of ["a", "b"]) store.signIn({ id, handle: id, name: id }); const old = store.begin("a", site(), "snowman", "Town"); store.stand(old); store.finish(old, { state: "done" });
-  const one = store.begin("b", site(), "billboard", "Town"); assert.equal(store.building("b").id, one); store.stand(one); assert.deepEqual(store.near(10, 20).map((m) => m.wish), ["billboard"]); assert.equal(store.stop(one, "a"), null); assert.deepEqual(store.stop(one, "b"), [old]);
-  assert.deepEqual(store.near(10, 20).map((m) => m.wish), ["snowman"]); assert.equal(store.card(one), undefined); assert.equal(store.building("b"), null); assert.equal(store.busy("b"), false); assert.equal(store.stop(old, "a"), null);
+  const one = store.begin("b", site(), "billboard", "Town"); assert.equal(store.building("b")[0].id, one); store.stand(one); assert.deepEqual(store.near(10, 20).map((m) => m.wish), ["billboard"]); assert.equal(store.stop(one, "a"), null); assert.deepEqual(store.stop(one, "b"), [old]);
+  assert.deepEqual(store.near(10, 20).map((m) => m.wish), ["snowman"]); assert.equal(store.card(one), undefined); assert.deepEqual(store.building("b"), []); assert.equal(store.busy("b"), 0); assert.equal(store.stop(old, "a"), null);
 });

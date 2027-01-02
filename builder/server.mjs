@@ -16,7 +16,7 @@ import { connectX } from "./x.js";
 
 const PORT = Number(process.env.PORT ?? 8790), HOME = `http://127.0.0.1:${PORT}`, WORLD = process.env.WORLD ?? "runs/world", PUBLIC = process.env.PUBLIC_SITE ?? HOME, BOT = "curtmadethisbot";
 /** No limit for a person or a day unless it is set: what ends the building is the budget of the AI key itself (purse.js). */
-const LIMITS = { each: Number(process.env.EACH_DAY ?? Infinity), money: Number(process.env.MONEY_DAY ?? Infinity), atOnce: Number(process.env.AT_ONCE ?? 3), waiting: 30 };
+const LIMITS = { each: Number(process.env.EACH_DAY ?? Infinity), money: Number(process.env.MONEY_DAY ?? Infinity), atOnce: Number(process.env.AT_ONCE ?? 6), own: Number(process.env.OWN_AT_ONCE ?? 12), waiting: 60 };
 for (const signal of ["SIGTERM", "SIGINT"]) process.on(signal, () => process.exit(0)); // the browsers go with it, and unfinished work goes on at the next start
 mkdirSync(WORLD, { recursive: true }); warmUp().catch?.(() => {});
 /** On the Internet nobody comes here directly: everything passes the front at Cloudflare (front/worker.js), which knows this word and tells who is asking. */
@@ -34,7 +34,7 @@ const cookie = (request, name) => request.headers.cookie?.match(new RegExp(`(?:^
 /** Not more than `most` calls a minute from one visitor. */
 function gently(request, most) { const key = `${visitor(request)} ${most}`, now = Date.now(), list = (calls.get(key) ?? []).filter((at) => now - at < 60000); if (list.length >= most) throw fault(429, "A little slower, please"); list.push(now); calls.set(key, list); if (calls.size > 20000) for (const [old, times] of calls) if (now - times.at(-1) > 60000) calls.delete(old); }
 
-const queue = []; let busy = 0;
+const queue = [], running = new Map(); let busy = 0;
 const KINDS = ["json", "jpg", "ask", "js", "thumb.jpg", "photo.jpg"], erase = (id) => { for (const kind of KINDS) rmSync(`${WORLD}/${id}.${kind}`, { force: true }); };
 /** A picture from a visitor, drawn anew, so that nothing hidden in the file comes along, such as where it was taken. */
 async function develop(text) {
@@ -45,9 +45,11 @@ async function develop(text) {
 function ratioOf(data) { for (let i = 2; i < data.length - 9; i += 2 + data.readUInt16BE(i + 2)) if (data[i] === 0xff && data[i + 1] >= 0xc0 && data[i + 1] <= 0xc3) return data.readUInt16BE(i + 7) / data.readUInt16BE(i + 5); return 1; }
 const keptPhoto = (id) => { const file = `${WORLD}/${id}.photo.jpg`; if (!existsSync(file)) return null; const data = readFileSync(file); return { data, ratio: ratioOf(data) }; };
 const program = (id) => { const file = `${WORLD}/${id}.js`; return existsSync(file) ? readFileSync(file, "utf8") : null; };
+/** Whose turn it is: who has the fewest builders at work, so that nobody waits for all the wishes of somebody else. */
+const next = () => queue.reduce((best, one, i) => ((running.get(one.person) ?? 0) < (running.get(queue[best].person) ?? 0) ? i : best), 0);
 /** Lets the next ones in, and tells the others how many are before them. */
 function advance() {
-  while (busy < LIMITS.atOnce && queue.length) { busy++; queue.shift().run().finally(() => { busy--; advance(); }); }
+  while (busy < LIMITS.atOnce && queue.length) { const [{ person, run }] = queue.splice(next(), 1), count = (by) => running.set(person, (running.get(person) ?? 0) + by); busy++; count(1); run().finally(() => { busy--; count(-1); if (!running.get(person)) running.delete(person); advance(); }); }
   queue.forEach(({ wait }, ahead) => wait(ahead));
 }
 
@@ -70,7 +72,7 @@ function work(id, { site, wish, where, subject, groundTable, real }) {
     if (job.stop.signal.aborted) return; const back = state === "failed" ? store.restore(id) : undefined;
     rmSync(`${WORLD}/${id}.ask`, { force: true }); if (existsSync(`runs/world-${id}/program.js`)) writeFileSync(`${WORLD}/${id}.js`, readFileSync(`runs/world-${id}/program.js`)); store.finish(id, { state, cost: job.cost, score: job.score, scores: job.scores }); tell({ kind: state, back, ...(job.empty && { empty: new Empty().message }), at: Math.round((Date.now() - began) / 1000) }); for (const listener of job.listeners) listener(null); setTimeout(() => jobs.delete(id), 6e5);
   }); };
-  queue.push({ id, run, wait: (ahead) => { job.news = job.news.filter(({ kind }) => kind !== "wait"); tell({ kind: "wait", ahead }); } }); advance();
+  queue.push({ id, person: store.card(id)?.by.id, run, wait: (ahead) => { job.news = job.news.filter(({ kind }) => kind !== "wait"); tell({ kind: "wait", ahead }); } }); advance();
 }
 
 /** Its maker does not want it after all: the builders stop at once, and what stood there before stands again. */
@@ -86,7 +88,7 @@ function card(one) {
 }
 
 const routes = [
-  ["GET", /^\/api\/me$/, async ({ person }) => ({ me: person, bot: BOT, site: PUBLIC, building: person ? store.building(person.id) : null, canSignIn: x.canSignIn, answers: x.canAnswer || !x.canSignIn, left: Number.isFinite(LIMITS.each) ? Math.max(0, LIMITS.each - (person ? store.today(person.id) : 0)) : null, open: store.spentToday() < LIMITS.money, ...((await isOpen(busy + queue.length + 1)) ? {} : { empty: new Empty().message, opens: until() }) })],
+  ["GET", /^\/api\/me$/, async ({ person }) => ({ me: person, bot: BOT, site: PUBLIC, building: person ? store.building(person.id) : [], canSignIn: x.canSignIn, answers: x.canAnswer || !x.canSignIn, left: Number.isFinite(LIMITS.each) ? Math.max(0, LIMITS.each - (person ? store.today(person.id) : 0)) : null, open: store.spentToday() < LIMITS.money, ...((await isOpen(busy + queue.length + 1)) ? {} : { empty: new Empty().message, opens: until() }) })],
   ["GET", /^\/api\/sign-in$/, ({ url, redirect, html }) => {
     const next = /^\/anywhere\/[\w\-.,?#=&%]*$/.test(url.searchParams.get("next") ?? "") ? url.searchParams.get("next") : "/anywhere/";
     if (x.canSignIn) { const door = x.door(next); return redirect(door.url, [`state=${door.state}; HttpOnly; SameSite=Lax; Path=/api; Max-Age=600`]); } if (OPEN) throw fault(503, "Signing in is not ready yet");
@@ -115,7 +117,7 @@ const routes = [
     if (!choices.length) throw fault(410, "Please point at the spot once more"); if ([...words].length < 3 || [...words].length > 280) throw fault(400, "Say it in 3 to 280 letters");
     if (!Array.isArray(grounds) || grounds.length > 8 || !grounds.every(({ of, heights }) => Array.isArray(of) && heights?.length === 81 * 81 && heights.every(Number.isFinite))) throw fault(400, "The ground is missing");
     if (store.today(person.id) >= LIMITS.each) throw fault(429, LIMITS.each === 1 ? "You have changed the world once today. Come back tomorrow!" : "That was enough for today. Come back tomorrow!"); if (store.spentToday() >= LIMITS.money) throw fault(503, "The world has had enough changes for today. Come back tomorrow!"); if (!(await isOpen(busy + queue.length + 1))) throw new Empty();
-    const free = () => { if (store.busy(person.id)) throw fault(429, "One at a time: your other change is still being built."); if (queue.length >= LIMITS.waiting) throw fault(503, "So many people are building right now. Please try again in a few minutes."); }; free();
+    const free = () => { if (store.busy(person.id) >= LIMITS.own) throw fault(429, `${LIMITS.own} of your wishes are being built right now. Please wait until one of them stands.`); if (queue.length >= LIMITS.waiting) throw fault(503, "So many people are building right now. Please try again in a few minutes."); }; free();
     const added = photo ? await develop(photo) : null, verdict = await judge({ own: added, wish: words, where: place, label: choices[0].label, choices: choices.length > 1 ? choices.map((one) => one.before ? `change what stands here, made for the wish "${one.before}"` : `${one.label}${one.mode === "add" ? ` (a spot, ${Math.round(one.reach)} m around)` : " (the building is built anew)"}`) : [], spend: () => {} }), site = choices[verdict.choice] ?? choices[0]; if (!verdict.ok) throw fault(422, verdict.why || "This wish cannot stand in public. Try another one.");
     free(); const ground = grounds.find(({ of }) => of.includes(site.id)); if (!ground) throw fault(400, "The ground is missing"); const each = site.id.startsWith("again-") && !verdict.real ? 240 : store.usual(site.mode, site.reach), usual = each * (1 + Math.ceil(Math.max(0, busy + queue.length + 1 - LIMITS.atOnce) / LIMITS.atOnce)), id = start(person, site, words, place, verdict.subject, { size: 81, step: 8, heights: ground.heights }, added ?? (site.id.startsWith("again-") ? keptPhoto(site.id.slice(6)) : null), verdict.real); return { ...store.card(id, person.id), usual };
   }],

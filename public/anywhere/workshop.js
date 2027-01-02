@@ -23,7 +23,7 @@ async function api(path, body, method = body ? "POST" : "GET") {
 }
 
 export class Workshop {
-  things = new Map(); watched = new Map(); badges = new Map(); sites = []; chosen = null; spot = null; turn = 0; up = 0;
+  things = new Map(); watched = new Map(); badges = new Map(); jobs = []; sites = []; chosen = null; spot = null; turn = 0; up = 0;
 
   constructor({ me, globe, visit, say, wanted, mine }) {
     Object.assign(this, { globe, visit, say, mine, rules: me, me: me.me, wanted: wanted.get("made") });
@@ -32,13 +32,16 @@ export class Workshop {
     setInterval(() => this.#tick(), 1000); setInterval(() => { if (!document.hidden && document.body.dataset.view === "globe") this.#world(); }, 45000);
   }
 
+  /** The newest of one's own builds that is still going on, or else any. */
+  get job() { return this.jobs.reduce((best, one) => (!best || (one.state === "building") - (best.state === "building") > 0 || (one.state === best.state && one.asked > best.asked) ? one : best), null); }
+
   // ---- what stands here ----
 
   /** The 3D view shows a place, maybe a new one. */
   async arrive(place) {
     if (this.place !== place) { place.addEventListener("built", ({ detail }) => this.#again(detail)); place.addEventListener("frame", () => this.#follow()); this.#taps(place); }
     const wasAsking = this.asking; this.place = place; this.close(); this.#card(null); if (this.here === place.id) return; this.here = place.id;
-    for (const [id, { stop }] of this.watched) if (id !== this.job?.id) { stop.abort(); this.watched.delete(id); }
+    for (const [id, { stop }] of this.watched) if (!this.jobs.some((job) => job.id === id)) { stop.abort(); this.watched.delete(id); }
     this.made?.forget(); this.made = new Made(place); this.things.clear(); for (const badge of this.badges.values()) badge.remove(); this.badges.clear();
     const { here } = this, draft = this.draft, wanted = this.wanted; this.draft = this.wanted = null;
     if (!draft && (wasAsking || document.activeElement === $("say"))) { this.open(); this.pointed = wasAsking; } // somebody was quicker than the page, or picked the spot on the globe
@@ -76,12 +79,12 @@ export class Workshop {
     this.watched.delete(id);
   }
   #hear(id, { kind, ...news }) {
-    const thing = this.things.get(id), job = this.job?.id === id ? this.job : null, tell = (line) => { if (thing) thing.line = line; if (job) { job.line = line; this.#status(); } if (this.shown === id) { const place = $("made").querySelector(".now"); if (place) place.textContent = line; } };
+    const thing = this.things.get(id), job = this.jobs.find((one) => one.id === id), tell = (line) => { if (thing) thing.line = line; if (job) { job.line = line; this.#status(); } if (this.shown === id) { const place = $("made").querySelector(".now"); if (place) place.textContent = line; } };
     if (kind === "wait") tell(news.ahead ? `Waiting for a free builder, ${news.ahead} before this one` : "Next in line for a free builder");
     if (kind === "start") tell("Looking for photographs");
     if (kind === "plan") tell(`Looking at ${news.photos} photographs`);
     if (kind === "work") tell(DOING[news.tool] ?? "Working on it");
-    if (kind === "sketched") { tell(news.again ? "Changing what stands here" : "The first version stands. Now the details"); if (job && thing?.parts && !this.asking && document.body.dataset.view === "place" && Date.now() - job.asked < 240e3) this.made.show(thing.one, this.made.solids.get(id)?.tall ?? 0, 2.6); }
+    if (kind === "sketched") { tell(news.again ? "Changing what stands here" : "The first version stands. Now the details"); if (job && job === this.job && thing?.parts && !this.asking && !this.shown && document.body.dataset.view === "place" && Date.now() - job.asked < 240e3) this.made.show(thing.one, this.made.solids.get(id)?.tall ?? 0, 2.6); }
     if (kind === "score") { if (job) job.score = news.score; tell("Making it better"); }
     if (kind === "mesh" && thing) {
       for (const other of news.covers ?? []) if (this.things.has(other)) this.#take(other);
@@ -89,26 +92,27 @@ export class Workshop {
       if (first) tell("It is rising");
     }
     if (kind === "done" && news.empty) { this.rules.empty = news.empty; if (job) setTimeout(() => this.say("The AI budget ran out on the way, so this is how far the builders came.", 12), 1500); }
-    if (kind === "done") { if (thing) { api(`made/${id}`).then((one) => Object.assign(thing.one, { front: one.front }), () => {}); thing.one.state = "done"; thing.line = ""; this.#badge(id); } if (job) this.#finished(); else if (this.shown === id) this.see(id, false); this.#world(); }
+    if (kind === "done") { if (thing) { api(`made/${id}`).then((one) => Object.assign(thing.one, { front: one.front }), () => {}); thing.one.state = "done"; thing.line = ""; this.#badge(id); } if (job) this.#finished(job); else if (this.shown === id) this.see(id, false); this.#world(); }
     if (kind === "failed") {
       if (thing) { if (this.shown === id) this.#card(null); this.#take(id); const { here } = this; if (!news.back) this.here = null; else for (const old of news.back) api(`made/${old}`).then((one) => this.here === here && !this.things.has(old) && this.#add(one)).catch(() => {}); }
-      if (job) { this.#setJob(null); this.say(news.stopped ? "Stopped. Everything here is as it was before." : news.empty ?? "The builders gave up on this one. Please try again, maybe with other words.", news.empty ? 14 : 9); if (news.empty) this.rules.empty = news.empty; } }
+      if (job) { this.#drop(id); this.say(news.stopped ? "Stopped. Everything here is as it was before." : news.empty ?? "The builders gave up on this one. Please try again, maybe with other words.", news.empty ? 14 : 9); if (news.empty) this.rules.empty = news.empty; } }
   }
 
   // ---- one's own change ----
 
-  #setJob(job) { this.job = job; store.set(localStorage, JOB, job && { id: job.id, asked: job.asked, usual: job.usual, wish: job.wish, lat: job.lat, lon: job.lon, place: job.place, notify: job.notify }); this.#status(); }
+  #keep() { store.set(localStorage, JOB, this.jobs.length && this.jobs.map(({ id, asked, usual, wish, lat, lon, place, notify }) => ({ id, asked, usual, wish, lat, lon, place, notify }))); this.#status(); }
+  #drop(id) { this.jobs = this.jobs.filter((one) => one.id !== id); this.#keep(); }
   /** Comes back after the page was closed. */
   async #remember() {
-    const { building } = this.rules, job = store.get(localStorage, JOB) ?? (building && { ...building, usual: 660 }); if (!job) return;
-    try { const one = await api(`made/${job.id}`); this.#setJob({ ...job, state: one.state }); if (one.state === "building") this.#watch(job.id); else if (one.state === "failed") this.#setJob(null); } catch { this.#setJob(null); }
+    const kept = [store.get(localStorage, JOB) ?? []].flat(), others = (this.rules.building ?? []).filter(({ id }) => !kept.some((one) => one.id === id)).map((one) => ({ ...one, usual: 660 }));
+    const found = await Promise.all([...kept, ...others].map((job) => api(`made/${job.id}`).then(({ state }) => ({ ...job, state }), () => null))); this.jobs.push(...found.filter((job) => job && job.state !== "failed" && !this.jobs.some(({ id }) => id === job.id))); this.#keep(); for (const { id, state } of this.jobs) if (state === "building") this.#watch(id);
   }
-  #finished() {
-    const { job } = this, text = cut(job.wish, 70); job.state = "done"; this.#setJob(job);
+  #finished(job) {
+    const text = cut(job.wish, 70); job.state = "done"; this.#keep();
     if (document.hidden) { document.title = "✓ It stands · Anywhere"; document.addEventListener("visibilitychange", () => { document.title = "Anywhere"; }, { once: true }); if (job.notify && Notification.permission === "granted") { const note = new Notification("It stands!", { body: text, icon: "apple-touch-icon.png" }); note.onclick = () => { window.focus(); this.#goTo(job); note.close(); }; } }
-    else if (document.body.dataset.view === "place" && this.things.has(job.id) && !this.asking) { this.#setJob(null); this.see(job.id); }
+    else if (document.body.dataset.view === "place" && this.things.has(job.id) && !this.asking && (this.shown ? this.shown === job.id : this.jobs.length === 1)) { this.#drop(job.id); this.see(job.id); }
   }
-  #goTo({ id, lat, lon }) { if (this.job?.id === id && this.job.state === "done") this.#setJob(null); if (document.body.dataset.view === "place" && this.things.has(id)) return this.see(id); this.wanted = id; this.here = null; this.visit(lon, lat); }
+  #goTo({ id, lat, lon }) { if (this.jobs.some((one) => one.id === id && one.state === "done")) this.#drop(id); if (document.body.dataset.view === "place" && this.things.has(id)) return this.see(id); this.wanted = id; this.here = null; this.visit(lon, lat); }
 
   // ---- the line to write in ----
 
@@ -196,12 +200,11 @@ export class Workshop {
     if (this.rules.empty) { await this.#ask_again(); if (this.rules.empty) return this.#note(this.#empty(), true); }
     const onGlobe = document.body.dataset.view !== "place"; clearInterval(this.counting);
     if (!this.me) { store.set(sessionStorage, DRAFT, { photo: this.photo, wish, ...(!onGlobe && { spot: this.spot, lon: this.place.lon, lat: this.place.lat, mine: this.mine() }) }); location.href = "/api/sign-in?next=/anywhere/?resume"; return; }
-    if (this.job?.state === "building") return this.#note(["One at a time: your other change is still being built. ", this.#stopper(this.job.id, "Stop that one")], true);
     if (this.sending) return; if (!this.chosen && this.sought !== wish && (!this.pointed || this.things.size)) { if (!(await this.#find(wish, onGlobe))) return; }
     if (!this.sites.length) return this.#note("One moment, still looking at the spot…"); this.sending = true; $("wish").classList.add("sending"); this.#note("Reading your wish…");
     try {
       const one = await api("made", { site: this.chosen?.id, could: this.sites.map(({ id }) => id), wish, where: $("title").textContent, grounds: this.#grounds(), photo: this.photo ?? undefined }), { usual, ...rest } = one; if (this.rules.left) this.rules.left--;
-      $("say").value = ""; this.#attach(null); this.#grow(); this.close(); this.sought = null; this.#setJob({ ...rest, usual, state: "building", line: "Looking for photographs" }); await this.#add(rest); this.made.show(rest, rest.mode === "replace" ? 20 : 4);
+      $("say").value = ""; this.#attach(null); this.#grow(); this.close(); this.sought = null; this.jobs.push({ ...rest, usual, state: "building", line: "Looking for photographs" }); this.#keep(); await this.#add(rest); this.made.show(rest, rest.mode === "replace" ? 20 : 4);
     } catch (error) { if (error.status === 401) this.me = null; this.#note(error.message, true); } finally { this.sending = false; $("wish").classList.remove("sending"); }
   }
 
@@ -236,26 +239,31 @@ export class Workshop {
 
   // ---- while it is being built ----
 
-  #tick() { if (this.job?.state !== "building") return; const time = $("job").querySelector("time"), seconds = (Date.now() - this.job.asked) / 1000; if (time) time.textContent = clock(seconds); $("job").style.setProperty("--done", (1 - Math.exp((-1.9 * seconds) / this.job.usual)).toFixed(3)); if (seconds > LONG && !$("job").querySelector(".long")) this.#status(); }
+  #tick() {
+    let isNews = false; for (const job of this.jobs) {
+      const row = $("job").querySelector(`[data-id="${job.id}"]`); if (job.state !== "building" || !row) continue; const seconds = (Date.now() - job.asked) / 1000; row.querySelector("time").textContent = clock(seconds); row.style.setProperty("--done", (1 - Math.exp((-1.9 * seconds) / job.usual)).toFixed(3)); if (seconds > LONG && job === this.job && !$("job").querySelector(".long p")) isNews = true;
+    } if (isNews) this.#status();
+  }
   /** Stops one's own build, at the second press. */
   #stopper(id, text, className = "link") {
     const button = el("button", { type: "button", className, ariaLabel: text, title: text, on: { click: async (event) => {
       event.stopPropagation(); if (!button.classList.contains("sure")) { button.classList.add("sure"); button.textContent = "Stop it?"; setTimeout(() => { button.classList.remove("sure"); button.textContent = className === "link" ? text : "×"; }, 5000); return; }
-      button.disabled = true; try { const { back } = await api(`made/${id}/build`, null, "DELETE"); this.watched.get(id)?.stop.abort(); this.watched.delete(id); if (this.job?.id === id || this.things.has(id)) this.#hear(id, { kind: "failed", stopped: true, back }); if (this.asking) this.#note(""); } catch (error) { button.disabled = false; this.say(error.message, 5); }
+      button.disabled = true; try { const { back } = await api(`made/${id}/build`, null, "DELETE"); this.watched.get(id)?.stop.abort(); this.watched.delete(id); if (this.jobs.some((one) => one.id === id) || this.things.has(id)) this.#hear(id, { kind: "failed", stopped: true, back }); } catch (error) { button.disabled = false; this.say(error.message, 5); }
     } } }, className === "link" ? text : "×"); return button;
   }
+  /** All that this visitor has asked for: one line each, and below what to do meanwhile. */
   #status() {
-    const box = $("job"), { job } = this; document.body.dataset.job = job?.state ?? ""; box.hidden = !job; if (!job) return box.replaceChildren();
-    const url = `${this.rules.site}/anywhere/made/${job.id}`, done = job.state === "done", seconds = (Date.now() - job.asked) / 1000, long = !done && (job.usual > LONG || seconds > LONG);
-    const line = done ? "It stands!" : job.line || "Working on it", old = box.querySelector(".step"); if (old && !done && box.dataset.id === job.id && !!box.querySelector(".long") === long && box.dataset.notify === String(!!job.notify)) { old.textContent = line; return; }
-    box.dataset.id = job.id; box.dataset.notify = !!job.notify; box.classList.toggle("done", done);
-    const ask = async () => { const allowed = "Notification" in window && (await Notification.requestPermission()) === "granted"; if (allowed) { job.notify = true; this.#setJob(job); } else this.say("This browser does not allow notifications here. Keep the tab open: its title will tell.", 6); };
-    box.replaceChildren(
-      el("button", { className: "what", type: "button", title: "Go there", on: { click: () => this.#goTo(job) } }, el("span", { className: "ring", html: SPARK }), el("span", { className: "words" }, el("b", {}, cut(job.wish, 64)), el("span", { className: "step" }, line)), done ? el("span", { className: "see" }, "See it") : el("time", {}, clock(seconds))),
-      ...(long ? [el("div", { className: "long" }, el("p", {}, `Good work takes about ${Math.max(3, Math.round(job.usual / 60))} minutes. You can close this page.`), el("div", { className: "buttons" },
-        el("button", { type: "button", className: "x", on: { click: () => shareX(`“${cut(job.wish, 120)}”${job.place ? `, in ${job.place}` : ""}. I just asked for this on a 3D Earth that we all build with words.${this.rules.answers ? `\n\n@${this.rules.bot} tell me when it stands!` : ""}`, url) } }, this.rules.answers ? "Post on X, hear back when it stands" : "Post on X"),
-        job.notify ? el("span", { className: "set" }, "This browser will tell you ✓") : el("button", { type: "button", on: { click: ask } }, "Tell me here")))] : []), ...(done ? [] : [this.#stopper(job.id, "Stop building this", "stop")]));
-    this.#tick();
+    const box = $("job"), { jobs, job } = this, working = jobs.filter(({ state }) => state === "building"); document.body.dataset.job = working.length ? "building" : jobs.length ? "done" : ""; box.hidden = !job; if (!job) return box.replaceChildren();
+    const list = jobs.slice().sort((a, b) => (a.state === "done") - (b.state === "done") || b.asked - a.asked), seconds = (Date.now() - job.asked) / 1000, isLong = working.length && (job.usual > LONG || seconds > LONG), isTold = working.every(({ notify }) => notify), looks = JSON.stringify([list.map(({ id, state }) => [id, state]), isLong, isTold]), lineOf = ({ state, line }) => (state === "done" ? "It stands!" : line || "Working on it");
+    if (box.dataset.looks === looks && box.firstChild) { for (const one of list) box.querySelector(`[data-id="${one.id}"] .step`).textContent = lineOf(one); return; } box.dataset.looks = looks;
+    const ask = async () => { const allowed = "Notification" in window && (await Notification.requestPermission()) === "granted"; if (!allowed) return this.say("This browser does not allow notifications here. Keep the tab open: its title will tell.", 6); for (const one of working) one.notify = true; this.#keep(); };
+    const row = (one) => { const isDone = one.state === "done"; return el("div", { className: `row${isDone ? " done" : ""}`, "data-id": one.id }, el("button", { className: "what", type: "button", title: "Go there", on: { click: () => this.#goTo(one) } }, el("span", { className: "ring", html: SPARK }), el("span", { className: "words" }, el("b", {}, cut(one.wish, 64)), el("span", { className: "step" }, lineOf(one))), isDone ? el("span", { className: "see" }, "See it") : el("time", {}, clock((Date.now() - one.asked) / 1000))), ...(isDone ? [] : [this.#stopper(one.id, "Stop building this", "stop")])); };
+    const text = `“${cut(job.wish, 120)}”${job.place ? `, in ${job.place}` : ""}. I just asked for this on a 3D Earth that we all build with words.${this.rules.answers ? `\n\n@${this.rules.bot} tell me when it stands!` : ""}`, { scrollTop = 0 } = box.querySelector(".rows") ?? {};
+    box.replaceChildren(el("div", { className: "in" }, el("div", { className: "rows" }, ...list.map(row)), el("div", { className: "long" },
+      isLong ? el("p", {}, `Good work takes about ${Math.max(3, Math.round(job.usual / 60))} minutes. You can close this page.`) : "", el("div", { className: "buttons" },
+        el("button", { type: "button", className: "x", on: { click: () => { this.open(); $("say").focus(); } } }, working.length ? "Build something else meanwhile" : "Build something else"),
+        ...(isLong ? [el("button", { type: "button", on: { click: () => shareX(text, `${this.rules.site}/anywhere/made/${job.id}`) } }, this.rules.answers ? "Post on X, hear back" : "Post on X"), isTold ? el("span", { className: "set" }, "This browser will tell you ✓") : el("button", { type: "button", on: { click: ask } }, "Tell me here")] : [])))));
+    box.querySelector(".rows").scrollTop = scrollTop; this.#tick();
   }
 
   // ---- who made it ----

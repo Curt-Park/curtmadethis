@@ -59,25 +59,28 @@
 #job[hidden], [data-wish=open] #job { display: none; }
 #job ~ #world { display: none; }
 #job[hidden] ~ #world:not([hidden]) { display: flex; }
-#job .what { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 54px; padding: 7px 16px 7px 9px; border: 0; border-radius: 26px; text-align: left; cursor: pointer; background: linear-gradient(90deg, #eef1ff calc(var(--done, 0) * 100%), #fff 0); }
-#job.done .what { background: #fff; }
-#job .long + .what, #job .what:has(+ .long) { border-radius: 26px 26px 0 0; }
+#job .in { overflow: hidden; border-radius: 26px; background: #fff; }
+#job .rows { max-height: 168px; overflow-y: auto; overscroll-behavior: contain; }
+#job .row { position: relative; }
+#job .row + .row { border-top: 1px solid #ececf2; }
+#job .what { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 54px; padding: 7px 16px 7px 9px; border: 0; text-align: left; cursor: pointer; background: linear-gradient(90deg, #eef1ff calc(var(--done, 0) * 100%), #fff 0); }
+#job .done .what { background: #fff; }
 .ring { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: #111; }
 .ring .spark { fill: #fff; animation: spin 2.8s ease-in-out infinite; }
-#job.done .ring .spark { animation: none; fill: #ffd166; }
+#job .done .ring .spark { animation: none; fill: #ffd166; }
 @keyframes spin { 50% { rotate: 180deg; scale: .8; } to { rotate: 360deg; } }
 .words { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
 .words > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .words b { font-weight: 600; }
 .words > span { font-size: 14px; color: #5b5b66; }
-#job:not(.done) .what { padding-right: 58px; }
-#job .stop { position: absolute; top: 10px; right: 10px; min-width: 40px; height: 40px; padding: 0 12px; border: 0; border-radius: 20px; background: transparent; color: #5b5b66; font-size: 22px; line-height: 1; cursor: pointer; }
+#job .row:not(.done) .what { padding-right: 58px; }
+#job .stop { position: absolute; top: 7px; right: 10px; min-width: 40px; height: 40px; padding: 0 12px; border: 0; border-radius: 20px; background: transparent; color: #5b5b66; font-size: 22px; line-height: 1; cursor: pointer; }
 #job .stop:hover { background: #0000000f; color: #111; }
 #job .stop.sure { background: #c8352b; color: #fff; font-size: 14px; font-weight: 600; }
-#job:has(.stop.sure) time { visibility: hidden; }
+#job .row:has(.stop.sure) time { visibility: hidden; }
 #job time { font-variant-numeric: tabular-nums; font-size: 14px; color: #5b5b66; }
 .see { padding: 8px 15px; border-radius: 17px; background: #111; color: #fff; font-size: 14px; font-weight: 600; }
-#job .long { padding: 10px 14px 14px; border-radius: 0 0 26px 26px; background: #fff; border-top: 1px solid #ececf2; }
+#job .long { padding: 10px 14px 14px; border-top: 1px solid #ececf2; }
 #job .long p { margin: 0 0 9px; font-size: 14px; color: #55555f; }
 .buttons { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
 .buttons button { height: 38px; padding: 0 15px; border: 0; border-radius: 19px; background: #efeff3; font-size: 14px; font-weight: 600; cursor: pointer; }
@@ -85,7 +88,7 @@
 .buttons .x { background: #111; color: #fff; }
 .buttons .x:hover { background: #333; }
 .set { font-size: 14px; color: #2c7a4b; }
-[data-job=building] #wish:not(:focus-within), [data-job=done] #wish { opacity: 0; visibility: hidden; }
+body:is([data-job=building], [data-job=done]):not([data-wish=open]) #wish { opacity: 0; visibility: hidden; }
 
 /* Who made it. */
 #made { position: fixed; z-index: 3; left: 16px; top: 84px; width: min(340px, calc(100vw - 32px)); max-height: calc(100vh - 190px); overflow: auto; padding: 18px; border-radius: 24px; background: #fff; box-shadow: 0 1px 2px #0003, 0 12px 40px #0004; animation: land .4s cubic-bezier(.2, 1.3, .4, 1); }

@@ -20,7 +20,7 @@ export function openStore(file) {
     signOut(key) { if (key) sql("DELETE FROM sessions WHERE key = ?").run(hash(key)); },
 
     today(person) { return sql("SELECT COUNT(*) AS n FROM made WHERE person = ? AND asked > ? AND state != 'failed'").get(person, Date.now() - DAY).n + sql("SELECT COUNT(*) AS n FROM used WHERE mark = ? AND at > ? AND counts").get(mark(person), Date.now() - DAY).n; },
-    busy(person) { return !!sql("SELECT 1 FROM made WHERE person = ? AND state = 'building'").get(person); },
+    busy(person) { return sql("SELECT COUNT(*) AS n FROM made WHERE person = ? AND state = 'building'").get(person).n; },
     started(id) { sql("UPDATE made SET began = ? WHERE id = ?").run(Date.now(), id); },
     /** What was going on when the server stopped. */
     unfinished() { return sql("SELECT id FROM made WHERE state = 'building' ORDER BY asked").all().map(({ id }) => id); },
@@ -41,7 +41,7 @@ export function openStore(file) {
     /** Its maker stops it while it is being built. Gives back what stands again, or null if there is nothing to stop. */
     stop(id, person) { const { changes } = sql("UPDATE made SET state = 'failed', finished = ?, removed = ?, wish = '', post = NULL WHERE id = ? AND person = ? AND state = 'building'").run(Date.now(), Date.now(), id, person); return changes ? this.restore(id) : null; },
     /** What this person is having built right now. */
-    building(person) { return this.card(sql("SELECT id FROM made WHERE person = ? AND state = 'building'").get(person)?.id ?? "", person) ?? null; },
+    building(person) { return sql("SELECT id FROM made WHERE person = ? AND state = 'building' ORDER BY asked DESC").all(person).map(({ id }) => this.card(id, person)); },
     finish(id, { state, cost = 0, score = null, scores = [] }) { sql("UPDATE made SET state = ?, finished = ?, cost = ?, score = ?, scores = ? WHERE id = ?").run(state, Date.now(), cost, score, JSON.stringify(scores), id); },
     card(id, person = "") { return card(sql(`${CARD} WHERE made.id = ? AND removed IS NULL`).get(person, id)); },
     near(lat, lon, person = "", wide = 0.035) { return sql(`${CARD} WHERE hidden IS NULL AND removed IS NULL AND state != 'failed' AND lat BETWEEN ? AND ? AND lon BETWEEN ? AND ? ORDER BY asked LIMIT 200`).all(person, lat - wide, lat + wide, lon - wide / Math.max(0.1, Math.cos((lat * Math.PI) / 180)), lon + wide / Math.max(0.1, Math.cos((lat * Math.PI) / 180))).map(card); },
