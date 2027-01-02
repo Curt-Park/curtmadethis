@@ -5,7 +5,7 @@ import { BAYS, FACE, FLOORS } from "./styles.js";
 import { dish, dome, dormer, escape, pots, railing, tower, waterTower } from "./trimmings.js";
 import { classifyRings, earcut } from "./vendor/geo.js";
 
-export const STYLE = { house: 0, flats: 1, office: 2, glass: 3, shed: 4, blank: 5, lattice: 6, stone: 7, nave: 8, roof: 10, tiles: 11, metal: 16 };
+export const STYLE = { house: 0, flats: 1, office: 2, glass: 3, shed: 4, blank: 5, lattice: 6, stone: 7, nave: 8, roof: 10, tiles: 11, rows: 12, metal: 16, thatch: 34 };
 /** Added to the number of a wall that has no shop on the ground floor. */
 const QUIET = 64;
 const FLOOR = Object.assign([3, 3, 3.7, 3.9, 6, 4, 9, 4, 9], FLOORS), BAY = Object.assign([3.4, 3.3, 3.2, 1.7, 6, 4, 9, 4, 5.4], BAYS);
@@ -162,11 +162,12 @@ function simplify(ring) { // drops points on a straight line, to recognise plain
  * `shops` of a building: the names of the shops in it. `prayer`: "mosque" or "church", with a tower of its own unless the map has one.
  */
 export function buildMesh(buildings, size, world) {
-  const mesh = new Mesh(), { look } = world, stock = { balconies: 6000, awnings: 2600, cornices: 14000, railings: 5200, escapes: 900, dormers: 5200, pots: 1500, coolers: 3200, dishes: 1500, roofs: 6500, units: 7000 };
+  const mesh = new Mesh(), stock = { curved: 1400, balconies: 6000, awnings: 2600, cornices: 14000, railings: 5200, escapes: 900, dormers: 5200, pots: 1500, coolers: 3200, dishes: 1500, roofs: 6500, units: 7000 };
   for (const kind in stock) stock[kind] = Math.round(stock[kind] * (world.detail ?? 1)); // less in tiles further away // the buildings nearest to the chosen point come first
   const cells = Array.from({ length: BLOCKS * BLOCKS }, () => new Mesh()), block = size / BLOCKS, cellAt = (x, z) => cells[Math.min(BLOCKS - 1, Math.max(0, Math.floor(z / block))) * BLOCKS + Math.min(BLOCKS - 1, Math.max(0, Math.floor(x / block)))]; // small parts are kept apart, by block: far away they are not drawn
   buildings = buildings.map((building) => [building, world.delayAt(...building.rings[0][0])]).sort((a, b) => a[1] - b[1]).map(([building]) => building);
   for (const building of buildings) {
+    const look = building.quarter ?? world.look;
     const { properties, height, base, average, area, chance, cut, shops, estate, seen } = building; let { rings } = building; const [outer] = rings;
     const kind = properties.class ?? properties.subtype, seed = chance * 100, luck = (n) => random(seed + n, n * 3.7);
     let cx = 0, cz = 0, low = Infinity, ground = 0;
@@ -181,7 +182,7 @@ export function buildMesh(buildings, size, world) {
     if (isPart && height - base < 3.3) style = STYLE.blank; // a slab
     else if (TOWERS.has(kind) || (isPart && base > height * 0.6) || height > Math.sqrt(area) * 9) style = STYLE.blank;
     else if (SMALL.has(kind) || (height < 4 && area < 45)) style = STYLE.blank;
-    else if (HALLS.has(kind) || (area > 1800 && height < 13)) style = STYLE.shed;
+    else if (HALLS.has(kind) || (area > 1800 && height < 13 && (kind || !building.quarter))) style = STYLE.shed; // in an old quarter a whole block may be drawn as one
     else if (HOMES.has(kind) || (height < 13 && area < 420 && !["commercial", "retail", "office"].includes(kind))) style = STYLE.house;
     else if (CIVIC.has(kind)) { style = STYLE.office; if (!world.country && height < 34 && !/glass|metal|concrete/.test(properties.facade_material ?? "")) classical = true; }
     else if (kind === "office" || kind === "commercial" || kind === "retail" || kind === "hotel") style = tall > 45 && luck(1) < 0.7 * look.glass ? STYLE.glass : STYLE.office;
@@ -197,16 +198,16 @@ export function buildMesh(buildings, size, world) {
 
     const tint = 0.94 + luck(3) * 0.1;
     const [estateWall, accent] = estate ? (look.estates ? pick(look.estates[estate.high > 58 ? "modern" : "old"], estate.seed) : [pick(look.walls.tower, estate.seed)]).map((color) => rgb(color)) : [], facadeSeed = estate ? estate.seed * 10 + 10 * Math.floor(chance * 9) : seed; // one estate, one pattern, but not the same lamps
-    const wall = (tagged(properties.facade_color ?? properties.colour) ?? (MATERIALS[properties.facade_material] && rgb(MATERIALS[properties.facade_material])) ?? estateWall ?? (CIVIC.has(kind) && !building.solemn && style === STYLE.office ? rgb(pick(PALE, luck(4))) : undefined) ?? (group && !building.family ? (color) => calm(color) : (color) => color)(rgb(pick(!building.family && group ? look.walls[group] : building.prayer && look.prayer === "square" ? look.walls.house : WALLS[building.family ? STYLE.nave : style], building.family || luck(4))))).map((value) => Math.min(255, value * tint));
+    const wall = (tagged(properties.facade_color ?? properties.colour) ?? (MATERIALS[properties.facade_material] && rgb(MATERIALS[properties.facade_material])) ?? estateWall ?? (CIVIC.has(kind) && !building.solemn && style === STYLE.office ? rgb(pick(PALE, luck(4))) : undefined) ?? (group && !building.family ? (color) => calm(color) : (color) => color)(rgb(pick(!building.family && group ? look.walls[group] : building.prayer && ["square", "bare"].includes(look.prayer) ? look.walls.house : WALLS[building.family ? STYLE.nave : style], building.family || luck(4))))).map((value) => Math.min(255, value * tint));
     const corners = simplify(outer), isRound = (ring) => { const n = ring.length, [mx, mz] = ring.reduce(([x, z], p) => [x + p[0] / n, z + p[1] / n], [0, 0]), far = Math.max(...ring.map(([x, z]) => Math.hypot(x - mx, z - mz))); return n > 7 && Math.abs(signedArea(ring)) > 0.78 * Math.PI * far * far; };
     const shape = properties.roof_shape ?? (properties.roof_height > 1.2 && isRound(building.whole ?? outer) ? "dome" : undefined), pointed = POINTED[shape];
     // a recorded roof, over whatever outline. Kinds that the map does not know lose their name on the way: what is left of a hip-and-gable roof is how high it is
     const { roof_height: recorded, roof_material: matter } = properties, whole = building.whole ?? outer, named = shapeOf(shape), guessed = !shape && recorded > 1.2 && simplify(whole).length === 4 ? (properties.roof_direction !== undefined ? "skillion" : "hipped") : undefined, box = (named || guessed) && boxAround(whole), fills = box && Math.abs(signedArea(whole)) / (4 * box.A * box.B) > 0.72;
     const shaped = rings.length === 1 && fills && (guessed || isPart || cut || corners.length !== 4 || !["gabled", "hipped"].includes(named)) ? named ?? guessed : undefined, curved = shaped === "hipped" && guessed && world.country && /tile/.test(matter ?? ""), [wx, wz] = whole.reduce(([x, z], point) => [x + point[0] / whole.length, z + point[1] / whole.length], [0, 0]), isMine = !cut || (wx >= 0 && wz >= 0 && wx < size && wz < size); // a dome on the border between two tiles is drawn by one of them
-    const canPitch = !shaped && !cut && rings.length === 1 && corners.length === 4 && !isPart;
+    const canPitch = !shaped && !cut && rings.length === 1 && !isPart && (corners.length === 4 || (look.roof.curved && style === STYLE.house && ((around) => Math.abs(signedArea(outer)) / (4 * around.A * around.B) > 0.74)(boxAround(outer))));
     const wantsPitch = PITCHED.has(shape) || (!shape && style === STYLE.house && height < 14 && area > 25 && luck(5) < look.roof.pitched * (average < 9 ? 1 : 0.63) * (!seen?.sharp ? 1 : seen.red > 1.28 ? 1.8 : 0.85));
     const wantsSlope = !shaped && !cut && !isPart && !pointed && !(canPitch && wantsPitch) && building.prayer !== "mosque"
-      && (wantsPitch || PITCHED.has(shape) || (!shape && height < 34 && area < (look.roof.mansard ? 6000 : 1800) && (group ? luck(9) < look.roof.sloped : building.prayer && look.roof.pitched > 0.3)));
+      && (wantsPitch || PITCHED.has(shape) || (!shape && height < 34 && area < (look.roof.mansard ? 6000 : 1800) && (group ? (!look.roof.cover || style === STYLE.house) && luck(9) < look.roof.sloped : building.prayer && look.roof.pitched > 0.3)));
     // where houses stand wall to wall, or face the street
     const walls = outer.map((a, i) => { const b = outer[(i + 1) % outer.length], [dx, dz, length] = direction(a, b), out = [dz, -dx], side = (t, off) => [a[0] + (b[0] - a[0]) * t + out[0] * off, a[1] + (b[1] - a[1]) * t + out[1] * off]; return { a, dx, dz, out, length, middle: side(0.5, 0), open: cut || [0.25, 0.5, 0.75].filter((t) => world.isBuilt(...side(t, 1.5))).length < 2, street: length > 2.4 && [4, 8, 12].some((off) => world.isStreet(...side(0.5, off))) }; });
     const isMansard = look.roof.mansard && group && wantsSlope && height > 8 && style !== STYLE.house && (!shape || PITCHED.has(shape));
@@ -217,7 +218,7 @@ export function buildMesh(buildings, size, world) {
     if (shaped) { roofHeight = Math.min(recorded || box.B * (shaped === "skillion" ? 0.3 : 0.62), (height - base) * (isPart ? 1 : 0.7)); eaves = top - roofHeight; }
     else if (pointed || (canPitch && wantsPitch)) {
       const [, , sideA] = direction(corners[0], corners[1] ?? corners[0]), [, , sideB] = direction(corners[1] ?? corners[0], corners[2] ?? corners[0]);
-      roofHeight = Math.min(properties.roof_height || (pointed ? Math.sqrt(area) * (pointed > 1 ? 0.5 : 0.6) : Math.min(sideA, sideB) * 0.34), (height - base) * (pointed ? (isPart ? 1 : 0.95) : 0.55));
+      roofHeight = Math.min(properties.roof_height || (pointed ? Math.sqrt(area) * (pointed > 1 ? 0.5 : 0.6) : (look.roof.curved ? boxAround(outer).B * 2 * 1.3 : Math.min(sideA, sideB)) * 0.34 * (look.roof.steep ?? 1)), (height - base) * (pointed ? (isPart ? 1 : 0.95) : look.roof.steep > 2 ? 0.72 : 0.55));
       eaves = top - roofHeight;
     } else if (slope) {
       roofHeight = steep ? 2.9 : Math.min(slope.depth * (style === STYLE.house || building.prayer || yardRoof ? 0.62 : 1.4), building.prayer ? 8 : 4, height * 0.4);
@@ -249,7 +250,7 @@ export function buildMesh(buildings, size, world) {
 
     if (!isPart && !cut && style < STYLE.stone) relief(small, walls, { look, stock, style, face, luck, wall, eaves, floor, floors, height, area, shops, flat: !roofHeight, info: { ground, delay, seed } });
 
-    const asSeen = (tone) => (seen ? tone.map((value, k) => value + (seen.color[k] - value) * seen.sure) : tone), roofTone = tagged(properties.roof_color, 0.6)?.map((value) => value * 0.82) ?? (COVERS[matter] && !(matter === "copper" && !roofHeight) && calm(rgb(COVERS[matter]))), tileTone = asSeen(calm(rgb(pick(look.roof.tiles, luck(6))), 0.6).map((value) => value * (0.88 + luck(33) * 0.2))), cover = look.roof.metal && !roofTone ? STYLE.metal : STYLE.tiles;
+    const asSeen = (tone) => (seen && !look.roof.cover ? tone.map((value, k) => value + (seen.color[k] - value) * seen.sure) : tone), roofTone = tagged(properties.roof_color, 0.6)?.map((value) => value * 0.82) ?? (COVERS[matter] && !(matter === "copper" && !roofHeight) && calm(rgb(COVERS[matter]))), tileTone = asSeen(calm(rgb(pick(look.roof.tiles, luck(6))), 0.6).map((value) => value * (0.88 + luck(33) * 0.2))), cover = STYLE[look.roof.cover] ?? (look.roof.metal && !roofTone ? STYLE.metal : STYLE.tiles);
     if (shaped) {
       const info = { ground, delay, seed }, tone = roofTone ?? tileTone;
       if (curved) { if (isMine) mesh.add(turnModel(tiledRoof(world.country, box.A, box.B, roofHeight, roofTone), box.way), box.mid[0], box.mid[1], () => [ground, eaves], () => delay, seed); }
@@ -276,7 +277,7 @@ export function buildMesh(buildings, size, world) {
         const j = (i + 1) % ring.length, b = ring[j], a2 = yardRoof.rings[n][i], b2 = yardRoof.rings[n][j], [dx, dz] = direction(a, b), lean = Math.hypot(roofHeight, yardRoof.depth), put = (point, y) => mesh.vertex(point[0], y, point[1], [(dz * roofHeight) / lean, yardRoof.depth / lean, (-dx * roofHeight) / lean], point[0] * dx + point[1] * dz, (y - eaves) * 1.6, tone, cover, y - ground, delay, seed);
         mesh.quad(put(a, eaves), put(a2, top), put(b2, top), put(b, eaves));
       }));
-      lid(mesh, yardRoof.rings, top, tone.map((value) => value * 0.95), info, cover === STYLE.metal ? cover : STYLE.roof);
+      lid(mesh, yardRoof.rings, top, tone.map((value) => value * 0.95), info, cover === STYLE.tiles ? STYLE.roof : cover);
     } else if (slope) {
       const info = { ground, delay, seed }, tone = roofTone ?? tileTone;
       corners.forEach((a, i) => {
@@ -284,8 +285,10 @@ export function buildMesh(buildings, size, world) {
         const normal = [(dz * roofHeight) / lean, slope.depth / lean, (-dx * roofHeight) / lean], put = (point, y) => mesh.vertex(point[0], y, point[1], normal, point[0] * dx + point[1] * dz, (y - eaves) * 1.6, tone, cover, y - ground, delay, seed);
         mesh.quad(put(a, eaves), put(a2, top), put(b2, top), put(b, eaves));
       });
-      lid(mesh, [slope.ring], top, tone.map((value) => value * 0.94), info, cover === STYLE.metal ? cover : STYLE.roof);
-    } else if (roofHeight && !pointed) pitchedRoof(mesh, corners, eaves, roofHeight, roofTone ?? tileTone, wall, shape, { ground, delay, seed, floor, style, luck, small, cover, chimney: look.parts.chimney ?? 0.75 });
+      lid(mesh, [slope.ring], top, tone.map((value) => value * 0.94), info, cover === STYLE.tiles ? STYLE.roof : cover);
+    } else if (roofHeight && !pointed && look.roof.curved && stock.curved-- > 0) {
+      curvedRoof(mesh, boxAround(outer), eaves, roofHeight, roofTone ?? tileTone, wall, cover, look.roof.curved === "korea" ? 1 : 0.6, { ground, delay, seed });
+    } else if (roofHeight && !pointed) pitchedRoof(mesh, corners, eaves, roofHeight, roofTone ?? tileTone, wall, shape, { ground, delay, seed, floor, style, luck, small, cover, chimney: look.parts.chimney ?? 0.75, hips: look.roof.hip ?? 0.35, out: look.roof.reach ?? 0.45 });
     else if (pointed && !isMine) { /* the other tile has it */ }
     else if (pointed) pointedRoof(mesh, whole, wx, wz, eaves, roofHeight, pointed, roofTone ?? rgb("#8d9a94"), { ground, delay, seed }, shape, matter === "glass");
     else {
@@ -331,8 +334,8 @@ function sanctuary(mesh, prayer, look, { outer, walls, cx, cz, area, height, top
   if (area < 60) return;
   const wide = Math.sqrt(area), longest = walls.reduce((best, one) => (one.length > best.length ? one : best)), along = [longest.dx, longest.dz], islam = prayer === "mosque", kind = islam ? { square: "square", pencil: "pencil" }[look.prayer] ?? "minaret" : ["onion", "campanile"].includes(look.prayer) ? look.prayer : "steeple";
   const reach = outer.reduce((best, [x, z]) => { const t = (x - cx) * along[0] + (z - cz) * along[1]; return [Math.min(best[0], t), Math.max(best[1], t)]; }, [0, 0]), side = info.seed % 2 < 1 ? 0 : 1, spot = islam ? outer[Math.floor(info.seed) % outer.length] : [cx + along[0] * (reach[side] - Math.sign(reach[side]) * wide * 0.16), cz + along[1] * (reach[side] - Math.sign(reach[side]) * wide * 0.16)];
-  tower(mesh, kind, islam ? [spot[0] + (cx - spot[0]) * 0.09, spot[1] + (cz - spot[1]) * 0.09] : spot, along, ground, Math.max(6, height), wide, wall, info);
-  if (islam && kind !== "square" && isPlain) dome(mesh, cx, cz, Math.min(wide * 0.27, 14), top - 0.9, kind === "pencil" ? [122, 134, 134] : look.domes ?? [168, 160, 138], info);
+  if (islam || look.prayer !== "bare") tower(mesh, kind, islam ? [spot[0] + (cx - spot[0]) * 0.09, spot[1] + (cz - spot[1]) * 0.09] : spot, along, ground, Math.max(6, height), wide, wall, info);
+  if ((islam ? kind !== "square" : look.domes) && isPlain) dome(mesh, cx, cz, Math.min(wide * 0.27, islam ? 14 : 4.5), top - 0.9, kind === "pencil" ? [122, 134, 134] : look.domes ?? [168, 160, 138], info);
 }
 
 function lid(mesh, rings, y, color, { ground, delay, seed }, style = STYLE.roof) {
@@ -341,6 +344,30 @@ function lid(mesh, rings, y, color, { ground, delay, seed }, style = STYLE.roof)
   const first = flat.map(([x, z]) => mesh.vertex(x, y, z, [0, 1, 0], x, z, color, style, y - ground, delay, seed))[0];
   const triangles = earcut(flat.flat(), holes);
   for (let i = 0; i < triangles.length; i += 3) mesh.indices.push(first + triangles[i], first + triangles[i + 2], first + triangles[i + 1]);
+}
+
+/** A tiled roof of East Asia: hollow slopes, corners that rise, a heavy ridge with a pale line of mortar. `bent`: how much the corners rise. */
+function curvedRoof(mesh, { mid, way, A, B }, eaves, rise, color, wall, cover, bent, { ground, delay, seed }) {
+  const reach = Math.min(1.1, B * 0.35), a = A + reach * 0.75, b = B + reach, drop = rise * 0.24, lift = Math.min(0.75, b * 0.16) * bent, ACROSS = 8, UP = 3;
+  const at = (u, v, side) => { const s = u * a, t = side * b * (1 - v); return [mid[0] + way[0] * s - way[1] * t, eaves - drop + (rise + drop) * (0.62 * v + 0.38 * v * v) + lift * Math.abs(u) ** 2.6 * (1 - v * 0.7), mid[1] + way[1] * s + way[0] * t]; };
+  const turned = (along, up, across) => [way[0] * along - way[1] * across, up, way[1] * along + way[0] * across];
+  const put = ([x, y, z], normal, along, down, tone, kind) => mesh.vertex(x, y, z, normal, along, down, tone, kind, y - ground, delay, seed);
+  for (const side of [-1, 1]) {
+    const ids = [];
+    for (let j = 0; j <= UP; j++) for (let i = 0; i <= ACROSS; i++) {
+      const u = (i / ACROSS) * 2 - 1, v = j / UP, steep = ((rise + drop) * (0.62 + 0.76 * v)) / b, lean = (-Math.sign(u) * lift * 2.6 * Math.abs(u) ** 1.6 * (1 - v * 0.7)) / a, l = Math.hypot(steep, 1, lean);
+      ids.push(put(at(u, v, side), turned(lean / l, 1 / l, (side * steep) / l), u * a, (1 - v) * b * 1.2, color, cover));
+    }
+    for (let j = 0; j < UP; j++) for (let i = 0; i < ACROSS; i++) { const p = j * (ACROSS + 1) + i, quad = [ids[p], ids[p + 1], ids[p + ACROSS + 2], ids[p + ACROSS + 1]]; mesh.quad(...(side > 0 ? quad : quad.reverse())); }
+    const pale = color.map((value) => value * 0.4 + 118), dark = color.map((value) => value * 0.86);
+    for (let i = 0; i < ACROSS; i++) for (const [y0, y1, tone] of [[-0.1, 0.13, pale], [0.13, 0.36, dark]]) { // the ridge
+      const [p, q] = [i, i + 1].map((k) => at((k / ACROSS) * 2 - 1, 1, side)), off = turned(0, 0, side * 0.16), normal = turned(0, 0.2, side), corner = ([x, y, z], h) => put([x + off[0], y + h, z + off[2]], normal, 0, 0, tone, STYLE.blank), quad = [corner(p, y0), corner(q, y0), corner(q, y1), corner(p, y1)];
+      mesh.quad(...(side > 0 ? quad : quad.reverse()));
+    }
+    const end = (t, y) => [mid[0] + way[0] * side * A - way[1] * t, y, mid[1] + way[1] * side * A + way[0] * t], normal = turned(side, 0, 0); // the gables
+    mesh.indices.push(...[end(-B, eaves), end(0, eaves + rise * 0.94), end(B, eaves)].map((point) => put(point, normal, 0, 0, wall, STYLE.blank)));
+  }
+  for (let i = 0; i < ACROSS; i++) { const [p, q] = [i, i + 1].map((k) => at((k / ACROSS) * 2 - 1, 1, 1)), corner = ([x, y, z], t) => { const off = turned(0, 0, t * 0.16); return put([x + off[0], y + 0.36, z + off[2]], [0, 1, 0], 0, 0, color, STYLE.blank); }; mesh.quad(corner(p, 1), corner(q, 1), corner(q, -1), corner(p, -1)); }
 }
 
 /** Moves every wall inwards by the same depth, less if the shape is too narrow for it. */
@@ -435,14 +462,14 @@ function rooftop(large, mesh, [ring, yard], area, height, y, luck, info, { parts
   });
 }
 
-function pitchedRoof(mesh, corners, eaves, rise, color, wall, shape, { ground, delay, seed, floor, style, luck, small, cover, chimney }) {
+function pitchedRoof(mesh, corners, eaves, rise, color, wall, shape, { ground, delay, seed, floor, style, luck, small, cover, chimney, hips, out }) {
   let [a, b, c, d] = corners;
   if (direction(a, b)[2] < direction(b, c)[2]) [a, b, c, d] = [b, c, d, a]; // a-b and c-d are the long sides
-  const middle = (p, q) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], hip = shape === "hipped" || (!shape && random(seed, 9) < 0.35);
+  const middle = (p, q) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], hip = shape === "hipped" || (!shape && random(seed, 9) < hips);
   let left = middle(d, a), right = middle(b, c);
   const along = direction(left, right), inset = hip ? Math.min(along[2] * 0.42, direction(b, c)[2] / 2) : 0;
   const ridgeLeft = [left[0] + along[0] * inset, left[1] + along[1] * inset], ridgeRight = [right[0] - along[0] * inset, right[1] - along[1] * inset];
-  const out = 0.45, drop = rise * (out / (direction(b, c)[2] / 2 || 1)), across = [-along[1], along[0]]; // the roof reaches a little past the walls
+  const drop = rise * (out / (direction(b, c)[2] / 2 || 1)), across = [-along[1], along[0]]; // the roof reaches a little past the walls
   const push = (point, s, t) => [point[0] + along[0] * out * s * (hip ? 1 : 0.7) + across[0] * out * t, point[1] + along[1] * out * s * (hip ? 1 : 0.7) + across[1] * out * t];
   const side = (point) => Math.sign((point[0] - left[0]) * across[0] + (point[1] - left[1]) * across[1]) || 1;
   const [A, B, C, D] = [push(a, -1, side(a)), push(b, 1, side(b)), push(c, 1, side(c)), push(d, -1, side(d))];

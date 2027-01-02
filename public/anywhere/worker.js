@@ -11,7 +11,7 @@ import { paintAds } from "./ads.js";
 import { sceneNear } from "./scenes.js";
 import { hangSigns } from "./signs.js";
 import { calibrate, heal, leafy, mosaic, paintOf, photograph, photosNear, picture, satellite } from "./aerial.js";
-import { FACE, styleAt } from "./styles.js";
+import { FACE, quarterAt, styleAt } from "./styles.js";
 import { wires } from "./trimmings.js";
 import { builtHeights, osmTile, overtureTile, terrainTile } from "./sources.js";
 
@@ -48,6 +48,7 @@ async function open({ id, lon, lat, textures }) {
   }).filter(({ x, z }) => Math.abs(x) < farSize * 2 && Math.abs(z) < farSize * 2);
   mine.country = countryOf(lon, lat);
   mine.look = styleAt(lon, lat);
+  mine.quarterAt = (x, z) => quarterAt(...unproject(mine.u + x / mine.metres, mine.v + z / mine.metres));
   mine.grounds = groundsNear((east, south) => { const [eu, sv] = mercator(east, south); return [(eu - u) * metres, (sv - v) * metres]; }, farSize * 2);
   mine.average = guess ?? ((x, z) => average(...unproject(u + x / metres, v + z / metres)));
   mine.heights = smoothCity(joinTerrain(grid, terrain), mine);
@@ -304,7 +305,8 @@ async function tile({ id, x, y }) {
     const base = properties.min_height ?? properties.render_min_height ?? (properties.min_floor ? properties.min_floor * 3.3 : 0);
     let height = complete ? properties.height || knownHeight(cx, cz) || (properties.num_floors ? properties.num_floors * 3.3 + 1 : 0) : properties.render_height === 5 ? 0 : properties.render_height;
     const measured = height > 0;
-    if (!measured) height = Math.min(guessHeight(average, area, chance, kind), usual); // one cathedral raises the average of its whole block
+    const quarter = mine.quarterAt(left + cx, top + cz), rise = (quarter ?? mine.look).rise;
+    if (!measured) height = Math.min(guessHeight(average, area, chance, kind), usual, rise && area < 420 ? rise * (0.9 + 0.2 * chance) : Infinity); // one cathedral raises the average of its whole block
     if (height <= base) continue;
     if (properties.has_parts && complete && !isFrame) { const raised = parts.filter(({ of, from }) => of === properties.id && from > 4), foot = Math.min(...raised.map(({ from }) => from)); if (foot < height && raised.reduce((sum, part) => sum + part.area, 0) > area * 0.08) height = foot; } // its height is that of what stands on it, such as a dome
     const ground = within(mine.grounds, left + cx, top + cz), deck = isDeck(properties["@name"], area, outer.length, ground), hall = !deck && !properties.building_id && hallKind(properties["@name"], kind, area, ground, mine.country, shrines.some((shrine) => Math.hypot(shrine.x - cx, shrine.z - cz) < 170));
@@ -317,7 +319,7 @@ async function tile({ id, x, y }) {
     else if (mark && height > (mark.above ?? 0)) continue;
     if (mine.famous.some((bridge) => bridge.ends.some(([px, pz]) => Math.hypot(left + cx - px, top + cz - pz) < bridge.clear) || (Math.abs(bridge.across(left + cx, top + cz)) < bridge.wide / 2 + 9 && Math.abs(bridge.along(left + cx, top + cz)) < (bridge.whole ? bridge.long + 14 : bridge.core) && (!bridge.whole || area < 160 || Math.abs(bridge.along(left + cx, top + cz)) < bridge.long * 0.8) && height > (bridge.whole ? 0 : bridge.deck - 5)))) continue; // its towers, drawn better below
     for (const ring of rings) { ring.forEach(([px, pz], i) => (i ? footprints.lineTo(px, pz) : footprints.moveTo(px, pz))); footprints.closePath(); }
-    buildings.push({ id: properties.building_id ?? properties.id, floor: owner?.floor, whole: outline ?? undefined, column, tall: siblings && Math.max(...siblings.map((one) => one.height)), rings, cut, hall: hall && !mark ? hall : null, properties: told, solemn: look, family: look && properties.building_id && parseInt(properties.building_id.slice(0, 6), 16) / 0xffffff, height, base, average, area, chance, measured, frame: isFrame });
+    buildings.push({ quarter, id: properties.building_id ?? properties.id, floor: owner?.floor, whole: outline ?? undefined, column, tall: siblings && Math.max(...siblings.map((one) => one.height)), rings, cut, hall: hall && !mark ? hall : null, properties: told, solemn: look, family: look && properties.building_id && parseInt(properties.building_id.slice(0, 6), 16) / 0xffffff, height, base, average, area, chance, measured, frame: isFrame });
   }
 
   const scene = mine.scene && mine.scene.x > left - mine.scene.reach && mine.scene.z > top - mine.scene.reach && mine.scene.x < left + size + mine.scene.reach && mine.scene.z < top + size + mine.scene.reach ? { ...mine.scene, x: mine.scene.x - left, z: mine.scene.z - top } : null;
@@ -390,14 +392,14 @@ async function tile({ id, x, y }) {
     const wanted = (px, pz, room) => (room > most || (photo && photo.leafNear(px, pz)[0] > 0.3) || (look.street.infill.seen && !photo?.busy(px, pz)) || (look.street.infill.among && !amongHomes(px, pz)) || (look.estates && estates.some(({ edge }) => px > edge[0] - 26 && px < edge[2] + 26 && pz > edge[1] - 26 && pz < edge[3] + 26)) || (room > 6 && towers.has(Math.floor(px / 40) * 1000 + Math.floor(pz / 40))) || mine.average(left + px, top + pz) < 3.2 || (scene && Math.hypot(px - scene.x, pz - scene.z) < 160) || within(mine.grounds, left + px, top + pz) || marks.some((mark) => Math.hypot(mark.px - px, mark.pz - pz) < mark.wide + 40) || closed.some((ring) => inside(ring, px, pz)) || quiet.some((spot) => Math.hypot(spot.x - px, spot.z - pz) < 65) ? 0 : share);
     for (const { x: px, z: pz, area, ring } of missingHouses(size, clearance(taken, pixels, size / pixels), wanted, sizes)) {
       const average = mine.average(left + px, top + pz), chance = random(px + left, pz + top);
-      buildings.push({ rings: [ring], cut: false, properties: {}, height: Math.min(look.street.infill.high ?? 12, guessHeight(average, area, chance)), base: 0, average, area, chance, measured: false });
+      const quarter = mine.quarterAt(left + px, top + pz); buildings.push({ quarter, rings: [ring], cut: false, properties: {}, height: Math.min(look.street.infill.high ?? 12, guessHeight(average, area, chance), (quarter ?? look).rise ?? Infinity), base: 0, average, area, chance, measured: false });
       ring.forEach(([ax, az], i) => (i ? added.lineTo(ax, az) : added.moveTo(ax, az))); added.closePath();
     }
     footprints.addPath(added); ground.footprints.addPath(added, new DOMMatrix().scale(1 / ground.unit)); ground.walls.addPath(added, new DOMMatrix().scale(1 / ground.unit));
   }
 
   if (photo) {
-    ground.seen = groundSeen(photo, footprints, size);
+    ground.seen = groundSeen(photo, footprints, size, look.street.soil);
     const mean = (spots) => spots.map(([px, pz]) => photo.at(px, pz)).reduce((sum, color) => sum.map((value, k) => value + color[k] / spots.length), [0, 0, 0]);
     for (const field of ground.fields) { // the grass that really grows there
       const { x: px, z: pz, l, w, turn } = field, c = Math.cos(turn), s = Math.sin(turn), color = mean([[0, 0], [0.25, 0.2], [-0.25, 0.2], [0.25, -0.2], [-0.25, -0.2], [0.1, 0], [-0.1, 0]].map(([a, b]) => [px + a * l * c - b * w * s, pz + a * l * s + b * w * c]));
@@ -617,7 +619,7 @@ function roofSeen({ data, n, scale, sharp }, { rings: [ring], edge, area }) {
 }
 
 /** The ground between the houses, as if they had never been there; and what is green on it. */
-function groundSeen({ data, n, sharp }, footprints, size) {
+function groundSeen({ data, n, sharp }, footprints, size, soil) {
   const m = sharp ? Math.min(n, 1024) : 512, context = new OffscreenCanvas(m, m).getContext("2d", { willReadFrequently: true }), copy = new Float32Array(m * m * 3);
   context.scale(m / size, m / size); context.fillStyle = context.strokeStyle = "#fff"; context.lineWidth = sharp ? 5 : 7; context.fill(footprints); context.stroke(footprints);
   const taken = context.getImageData(0, 0, m, m).data;
@@ -632,6 +634,7 @@ function groundSeen({ data, n, sharp }, footprints, size) {
     for (let j = 0; j < m; j += 2) for (let i = 0; i < m; i += 2) { const p = (j * m + i) * 3; if (copy[p] >= 0) { const q = Math.floor(j / cell) * small + Math.floor(i / cell); mean[q] += light(p); many[q]++; } }
     for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) { const p = (j * m + i) * 3; if (copy[p] < 0) continue; const q = Math.floor(j / cell) * small + Math.floor(i / cell), usual = mean[q] / (many[q] || 1), own = light(p), [green] = leafy(copy[p], copy[p + 1], copy[p + 2]); if (own < usual * 0.7 && green < 0.4) { const lift = Math.min(3, (usual * 0.7 + own * 0.25) / (own + 1e-4)); for (let k = 0; k < 3; k++) copy[p + k] *= lift; } }
   }
+  if (soil && !sharp) for (let p = 0; p < copy.length; p += 3) { const share = 0.8 * Math.min(1, Math.max(0, (copy[p] * 0.3 + copy[p + 1] * 0.6 + copy[p + 2] * 0.1 - 0.13) / 0.14)); if (copy[p] >= 0) for (let k = 0; k < 3; k++) copy[p + k] += (soil[k] - copy[p + k]) * share; } // white houses are smaller than a dot of the satellite, and make the ground around them look white
   heal(copy, m);
   return { picture: picture(copy, m, GAIN), green: greens(copy, m), sharp };
 }
@@ -840,7 +843,25 @@ function detail({ id, left, top, size }) {
   postMessage({ type: "detail", id, left, top, size, image, mask }, [image, mask]);
 }
 
-const jobs = { open, tile, detail, drop: ({ id, x, y }) => { if (place?.id === id) place.tiles.delete(`${x}/${y}`); } };
+const jobs = { what, open, tile, detail, drop: ({ id, x, y }) => { if (place?.id === id) place.tiles.delete(`${x}/${y}`); } };
+/** What the map knows about a point: the building there with its parts, the piece of land, a thing with a name, and what stands around. Outlines as longitude and latitude. */
+async function what({ id, x, z }) {
+  const mine = place, { size } = mine, column = Math.floor((mine.u + x / mine.metres) * 2 ** NEAR), row = Math.floor((mine.v + z / mine.metres) * 2 ** NEAR), left = (column / 2 ** NEAR - mine.u) * mine.metres, top = (row / 2 ** NEAR - mine.v) * mine.metres, px = x - left, pz = z - top;
+  const data = load(mine, column, row), [osm, overture] = await Promise.all([data.osm(), data.overture()]), { building, building_part: part } = overture ?? {}, { landuse, landcover, park, transportation, poi: names } = osm ?? {};
+  const globe = (line) => line.map(([ax, az]) => unproject(mine.u + (left + ax) / mine.metres, mine.v + (top + az) / mine.metres).map((value) => Math.round(value * 1e7) / 1e7)), width = (ring) => Math.abs(ring.reduce((sum, [ax, az], i) => { const [bx, bz] = ring[(i + 1) % ring.length]; return sum + ax * bz - bx * az; }, 0) / 2);
+  const off = (ring) => (inside(ring, px, pz) ? 0 : Math.min(...ring.map(([ax, az], i) => { const [bx, bz] = ring[(i + 1) % ring.length], dx = bx - ax, dz = bz - az, t = Math.min(1, Math.max(0, ((px - ax) * dx + (pz - az) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(ax + dx * t - px, az + dz * t - pz); })));
+  const tags = (properties) => Object.fromEntries(Object.entries(properties).filter(([key, value]) => /^(@name|class|subtype|height|min_height|num_floors|facade_color|facade_material|roof_\w+)$/.test(key) && value !== null && value !== "")), tell = ({ rings, whole, properties }) => ({ id: properties.id, ring: globe(whole ?? rings[0]), tags: tags(properties) });
+  const houses = [...readPolygons(building, size)].map((one) => ({ one, far: off(one.whole ?? one.rings[0]) })).sort((a, b) => a.far - b.far || width(b.one.rings[0]) - width(a.one.rings[0])), hit = houses[0]?.far < 2.5 ? houses[0].one : null; // a tap beside a house means the house
+  const lands = [landuse, landcover, park].flatMap((layer) => [...readPolygons(layer, size)]).filter(({ rings, whole }) => inside(whole ?? rings[0], px, pz) && width(whole ?? rings[0]) < 70000 && width(whole ?? rings[0]) > 30).sort((a, b) => width(a.rings[0]) - width(b.rings[0]));
+  const streets = []; for (let i = 0; i < (transportation?.length ?? 0); i++) { const feature = transportation.feature(i), { class: kind, subclass, brunnel } = feature.properties; if (feature.type !== 2 || brunnel === "tunnel" || kind === "transit") continue; for (const line of feature.loadGeometry()) { const points = line.map((point) => [(point.x / feature.extent) * size, (point.y / feature.extent) * size]), near = points.filter(([ax, az], k) => [points[k - 1], [ax, az], points[k + 1]].some((point) => point && Math.hypot(point[0] - px, point[1] - pz) < 130)); if (near.length > 1) streets.push({ kind: subclass ?? kind, line: globe(near) }); } }
+  const named = poi({ poi: names }, size).filter(({ name, x: ax, z: az }) => name && Math.hypot(ax - px, az - pz) < 16).sort((a, b) => Math.hypot(a.x - px, a.z - pz) - Math.hypot(b.x - px, b.z - pz))[0];
+  postMessage({ type: "what", id, found: {
+    building: hit && { ...tell(hit), parts: [...readPolygons(part, size)].filter(({ properties }) => properties.building_id === hit.properties.id).map(tell) },
+    land: lands[0] && { kind: lands[0].properties.subclass ?? lands[0].properties.class, ring: globe(lands[0].whole ?? lands[0].rings[0]) }, thing: named && { name: named.name, kind: named.sub ?? named.kind },
+    houses: houses.filter(({ far }) => far < 75).slice(0, 36).map(({ one }) => tell(one)), streets: streets.slice(0, 24),
+  } });
+}
+
 onmessage = async ({ data }) => {
   try { await jobs[data.type](data); } catch (error) {
     console.error(error);

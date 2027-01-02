@@ -7,7 +7,8 @@ const $ = (id) => document.getElementById(id), { body } = document;
 const globe = makeGlobe($("globe")), ARRIVAL = { zoom: 16.1, pitch: 60, bearing: -24 };
 const dawn = $("dawn"), rise = () => { dawn.classList.add("gone"); setTimeout(() => dawn.remove(), 600); };
 if (location.hash) dawn.remove(); else { globe.once("idle", rise); globe.once("movestart", rise); setTimeout(rise, 8000); }
-let place, trip = 0, isMine = false, address = "", busy = false;
+const wanted = new URLSearchParams(location.search);
+let workshop, place, trip = 0, isMine = false, address = "", busy = false;
 
 const say = (text, seconds) => { $("message").textContent = text; clearTimeout(say.timer); if (seconds) say.timer = setTimeout(() => say(""), seconds * 1000); };
 
@@ -28,7 +29,7 @@ async function visit(lon, lat, { share = true, mine = false, fly = true, stay = 
   globe.rest();
   isMine = mine;
   busy = true;
-  address = share ? `#${lat.toFixed(5)},${lon.toFixed(5)}` : "";
+  address = share ? `${location.pathname}#${lat.toFixed(5)},${lon.toFixed(5)}` : "";
   $("pin").hidden = true;
   $("title").textContent = "";
   history.replaceState(null, "", address || location.pathname);
@@ -64,6 +65,7 @@ async function arrive(number, ready, greet = false) {
   $("title").textContent = place.title || `${Math.abs(lat).toFixed(2)}° ${lat < 0 ? "S" : "N"}, ${Math.abs(lon).toFixed(2)}° ${lon < 0 ? "W" : "E"}`;
   approach(); // unless the visitor has zoomed out again while waiting
   if (greet && body.dataset.view === "place") place.greet();
+  workshop?.arrive(place);
 }
 
 const mapView = () => { const { lng: lon, lat } = globe.getCenter(); return { lon, lat, zoom: globe.getZoom(), pitch: globe.getPitch(), bearing: globe.getBearing() }; };
@@ -196,3 +198,11 @@ const fromAddress = () => {
 };
 addEventListener("hashchange", fromAddress);
 fromAddress();
+
+// Changing the world with words, wherever the builders are at home.
+if (!wanted.has("bare")) fetch("/api/me").then(async (answer) => {
+  if (!answer.ok || !answer.headers.get("content-type")?.includes("json")) return;
+  const me = await answer.json(), [{ Workshop }] = await Promise.all([import("./workshop.js"), new Promise((resolve) => document.head.append(Object.assign(document.createElement("link"), { rel: "stylesheet", href: "workshop.css", onload: resolve, onerror: resolve })))]);
+  workshop = new Workshop({ me, globe, visit, say, wanted, mine: () => isMine });
+  if (place?.own && !busy) workshop.arrive(place);
+}).catch((error) => console.warn("No builders here:", error));

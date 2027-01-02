@@ -1,0 +1,13 @@
+{
+  "name": "anywhere-builder",
+  "private": true,
+  "type": "module",
+  "description": "An agent that builds a place in 3D from a sentence",
+  "dependencies": {
+    "@earendil-works/pi-agent-core": "1.12.0",
+    "@earendil-works/pi-ai": "1.12.0",
+    "@earendil-works/pi-schema": "1.12.0",
+    "puppeteer-core": "^26.3.0",
+    "quickjs-wasi": "^3.12.0"
+  }
+}

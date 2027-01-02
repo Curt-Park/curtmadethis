@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Anywhere: privacy</title>
+<meta name="description" content="What Anywhere keeps about you, and how to make it go away.">
+<link rel="canonical" href="https://curtmadethis.fun/anywhere/privacy">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<style>
+body { margin: 0; background: #fff; color: #111; font: 18px/1.55 "Helvetica Neue", Helvetica, Arial, sans-serif; }
+main { max-width: 640px; margin: 0 auto; padding: 56px 20px 90px; }
+h1 { margin: 0 0 10px; font-size: clamp(34px, 8vw, 54px); line-height: 1.05; letter-spacing: -.03em; }
+h2 { margin: 38px 0 6px; font-size: 21px; }
+p, ul { margin: 8px 0; } ul { padding-left: 22px; }
+a { color: inherit; } small { color: #666; }
+button { margin-top: 10px; padding: 12px 20px; border: 0; border-radius: 24px; background: #111; color: #fff; font: inherit; cursor: pointer; }
+button.sure { background: #b3261e; } button:focus-visible, a:focus-visible { outline: 3px solid #2b7fff; outline-offset: 2px; }
+</style>
+</head>
+<body>
+<main>
+<h1>Privacy</h1>
+<p>You can look around in <a href="./">Anywhere</a> without telling me who you are. Only building and liking need a sign-in with X.</p>
+
+<h2>What is kept when you sign in</h2>
+<ul>
+<li>From X, only your public profile: your account number, @handle, name and the address of your picture. I never see your password, and the site cannot post, follow, like or message for you.</li>
+<li>What you do here: the words you asked with, a picture if you add one (without the hidden details of the file, such as where it was taken), the spot, the time, what was built, and your likes.</li>
+<li>If you post on X and mention @curtmadethisbot with the link to your thing: the number of that post, so that the bot can answer it once. If you would rather not get the answer after all, delete your post or take the thing back.</li>
+<li>One cookie, so that you stay signed in for up to 90 days. There are no advertising or tracking cookies.</li>
+</ul>
+
+<h2>What everybody can see</h2>
+<p>What you built, your words, your picture if you added one, the spot, the time, and your name, @handle and picture. Of likes only the number is shown. Please do not write anything private, and do not build at your home if nobody should know it.</p>
+
+<h2>Who else handles it</h2>
+<ul>
+<li>AI models, through <a href="https://openrouter.ai/privacy">OpenRouter</a>, get your words, your picture if you added one, and the name and map outline of the spot, but not your name or handle. They look at it first, to keep out what must not be public. They also search the web for pictures of the thing you asked for.</li>
+<li><a href="https://www.cloudflare.com/privacypolicy/">Cloudflare</a> runs the site, and like every web host it sees your internet address.</li>
+<li><a href="https://x.com/en/privacy">X</a> handles the sign-in and shows your profile picture.</li>
+<li>Map services get the map squares that you look at. They are listed under “Data” on the map.</li>
+</ul>
+<p>Nothing is sold, used for advertising, or used to train AI models by me.</p>
+
+<h2>Your location</h2>
+<p>“My location” is only used in your browser. To find what people built around you, the site is told the rough area, about 1 km. Only if you build something does its exact spot become public.</p>
+
+<h2>Making it go away</h2>
+<p>“Take it back” on a card deletes that one thing. The button below deletes everything about you at once, right away. Only a scrambled mark stays for one more day, so that the daily limit still holds; it does not show who you are. Copies that others made, such as screenshots or posts on X, are out of my reach.</p>
+<p id="out">To use it, sign in on the map first. Or write to <a href="https://x.com/curtmadethis">@curtmadethis</a> on X, and it is done within 24 hours.</p>
+<button id="forget" type="button" hidden>Delete everything about me</button>
+
+<h2>Who is behind this</h2>
+<p>Curt Park, who makes this alone and for fun. For questions, write to <a href="https://x.com/curtmadethis">@curtmadethis</a> on X.</p>
+<p><small>Last changed on 2 January 2027.</small></p>
+</main>
+<script type="module">
+const button = document.getElementById("forget"), out = document.getElementById("out"), answer = await fetch("/api/me").then((response) => (response.ok ? response.json() : null)).catch(() => null);
+if (answer?.me) { out.textContent = `You are signed in as @${answer.me.handle}.`; button.hidden = false; }
+button.addEventListener("click", async () => {
+  if (!button.classList.contains("sure")) { button.classList.add("sure"); button.textContent = "Yes, delete it all for good"; return; }
+  const response = await fetch("/api/me", { method: "DELETE" }), { error } = await response.json().catch(() => ({})); button.hidden = response.ok; out.textContent = response.ok ? "Done. Everything about you is gone." : error ?? "That did not work. Please try again.";
+});
+</script>
+</body>
+</html>

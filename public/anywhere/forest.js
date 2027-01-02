@@ -28,8 +28,8 @@ export class Forest {
     }));
   }
 
-  /** `trees`: 7 numbers per plant; `kindOf(kind, seed)` says what grows here. Returns the meshes for the tile. */
-  add(key, { trees, left, top, clock, kindOf, dry, size, foliage }) {
+  /** `trees`: 7 numbers per plant; `tones`: a colour of its own for each, or -1; `kindOf(kind, seed)` says what grows here. Returns the meshes for the tile. */
+  add(key, { trees, left, top, clock, kindOf, dry, size, foliage, tones }) {
     const green = foliage && foliage.map((value) => ((value * 0.8 + foliage[1] * 0.12) / (foliage[1] * 0.92)) * 0.19 * Math.min(1.25, Math.max(0.75, foliage[1] / 0.05))); // `foliage`: what the satellite saw, as reflectance
     const lists = KINDS.map(() => []), hollow = { value: new Vector4() }, matrix = new Matrix4(), color = new Color(), { material, depth } = leafMaterials({ ...this.uniforms, clock, hollow }, this.pictures);
     for (let i = 0; i < trees.length; i += 7) lists[KINDS.indexOf(kindOf(trees[i + 6], trees[i + 4]))].push(i);
@@ -43,6 +43,7 @@ export class Forest {
         else if (kind === "bush" && dry) color.setHSL(0.14, 0.3, 0.42);
         else color.setHSL(0.222 + a * 0.075 + (kind === "fir" ? 0.045 : 0), 0.34 + b * 0.18, (kind === "fir" ? 0.23 : 0.29) + c * 0.13);
         if (green && kind !== "rock") { const light = (0.4 + c * 0.8) * (kind === "fir" ? 0.62 : 1), warm = 0.74 + a * 0.42; color.setRGB(green[0] * light * warm, green[1] * light, green[2] * light * (1.25 - b * 0.3)); }
+        if (tones?.[(i / 7) * 3] >= 0) color.setRGB(...tones.subarray((i / 7) * 3, (i / 7) * 3 + 3)); // blossom, autumn, or whatever somebody asked for
         mesh.setColorAt(n, color);
         delays[n] = delay;
       });

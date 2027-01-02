@@ -10,6 +10,10 @@ npm run og -- only-ads                        # screenshot the page into og.png 
 npm run deploy                                # checks share tags, then deploys to Cloudflare
 ```
 
+Anywhere also has builders: `builder/` is the server that signs people in, remembers what they made and builds it with AI (`npm install && node server.mjs` there, then http://127.0.0.1:8790/anywhere/). It runs on a Mac at home as the plain account `anywhere`, kept alive by `builder/service.sh`. `front/` is the Worker at Cloudflare that serves the pages and passes `/api/*` on to it through a private tunnel. Without the builders the map still works, only building is closed.
+
+`node remove.mjs <id>` in `builder/` takes something down. `MONEY_DAY=0` closes building for everybody.
+
 ## Rules
 
 - Projects do not share code. Copying is fine; a fix for one must never break another.

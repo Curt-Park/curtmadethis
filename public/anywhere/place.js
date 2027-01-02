@@ -261,6 +261,7 @@ export class Place extends EventTarget {
     Object.assign(entry, stats, { roofs, left, top });
     this.closeKey = null; // a sharper picture is possible now
     this.renderer.shadowMap.needsUpdate = true;
+    this.dispatchEvent(new CustomEvent("built", { detail: key }));
     if (key === this.own) this.title = title;
     this.arrived(key);
   }
@@ -273,6 +274,7 @@ export class Place extends EventTarget {
     for (let i = 1; i < part.info.length; i += 3) part.info[i] = Math.max(0, entry.clock.value);
     entry.build(part, {});
     this.renderer.shadowMap.needsUpdate = true;
+    this.dispatchEvent(new CustomEvent("built", { detail: `${x}/${y}` }));
   }
 
   arrived(key) {
@@ -306,7 +308,12 @@ export class Place extends EventTarget {
     this.closeBusy = false;
   }
 
+  on_what({ found }) { this.dispatchEvent(new CustomEvent("what", { detail: found })); }
+  /** What the map knows about a point, in metres from the middle. */
+  ask(x, z) { return new Promise((resolve) => { const stop = setTimeout(() => resolve({}), 6000); this.addEventListener("what", ({ detail }) => { clearTimeout(stop); resolve(detail); }, { once: true }); this.worker.postMessage({ type: "what", id: this.id, x, z }); }); }
+
   on_failed({ job, x, y, message }) {
+    if (job === "what") return this.on_what({ found: {} });
     const key = `${x}/${y}`;
     if (job === "tile" && key !== this.own) { this.tiles.delete(key); this.pause = performance.now() + 5000; this.arrived(key); return; }
     this.closeBusy = false;

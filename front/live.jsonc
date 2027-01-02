@@ -1,0 +1,11 @@
+{ // npm run deploy : curtmadethis.fun. Pages come from Cloudflare; only what visitors do in Anywhere goes on to the builders. Needs the secret FRONT_WORD.
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "curtmadethis",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": { "directory": "../public", "binding": "ASSETS", "not_found_handling": "404-page", "run_worker_first": ["/api/*", "/anywhere/made/*"] },
+  "routes": [{ "pattern": "curtmadethis.fun", "custom_domain": true }],
+  "vpc_services": [{ "binding": "BUILDERS", "service_id": "01a2d4ac-d114-7823-bdab-88aa87de8bca" }] // the Mac mini, through a tunnel that only Workers of this account can use
+}

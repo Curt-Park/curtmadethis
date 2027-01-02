@@ -1,0 +1,12 @@
+{ // npx wrangler deploy -c front/test.jsonc : the whole thing at a test address that only opens with the secret link. Needs the secrets FRONT_WORD and GATE.
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "curtmadethis-test",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": { "directory": "../public", "binding": "ASSETS", "not_found_handling": "404-page", "run_worker_first": true },
+  "routes": [{ "pattern": "test.curtmadethis.fun", "custom_domain": true }],
+  "vpc_services": [{ "binding": "BUILDERS", "service_id": "01a2d4ac-d114-7823-bdab-88aa87de8bca" }], // the Mac mini, through a tunnel that only Workers of this account can use
+  "vars": { "TEST": "yes" }
+}

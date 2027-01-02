@@ -1,10 +1,9 @@
-{
+{ // npm run dev : the pages on this computer, without the builders. The live site is front/live.jsonc.
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "curtmadethis",
+  "name": "curtmadethis-local",
   "compatibility_date": "2026-12-01",
   "assets": {
     "directory": "./public",
     "not_found_handling": "404-page"
-  },
-  "routes": [{ "pattern": "curtmadethis.fun", "custom_domain": true }]
+  }
 }

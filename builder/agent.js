@@ -1,0 +1,128 @@
+// A wish goes in, a piece of the world comes out.
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { Agent } from "@earendil-works/pi-agent-core";
+import { createModels } from "@earendil-works/pi-ai";
+import { openrouterProvider } from "@earendil-works/pi-ai/providers/openrouter";
+import { arr, num, obj, opt, str } from "@earendil-works/pi-schema";
+import { critique } from "./critic.js";
+import { shrink } from "./darkroom.js";
+import { openImage, openPage, searchImages, searchWeb } from "./research.js";
+import { room, run } from "./sandbox.js";
+import { dossier, OWN, QUICK, sketch } from "./sketch.js";
+import { openStage } from "./stage.js";
+
+const MODEL = "deepseek/deepseek-v4.1-flash-1214", PRICES = { [MODEL]: [0.25, 1, 0.005], "moonshotai/kimi-k3.2-flash": [0.3, 1.2, 0.006] }; // dollars for a million tokens: in, out, in from the cache
+const guide = readFileSync(new URL("./guide.md", import.meta.url), "utf8");
+const TASKS = { replace: "Task: build anew. The old building has made room.", add: "Task: add. Everything around stays as it is." };
+
+/** The side that screens and pictures look to, in degrees clockwise from north, or null. */
+export function facing({ positions: p, looks, index }) {
+  let east = 0, south = 0, all = 0, double = [0, 0];
+  for (let i = 0; i < index.length; i += 3) { const [a, b, c] = [index[i], index[i + 1], index[i + 2]], look = looks[a * 4 + 3]; if (look !== 42 && look !== 38) continue; const u = [0, 1, 2].map((k) => p[b * 3 + k] - p[a * 3 + k]), v = [0, 1, 2].map((k) => p[c * 3 + k] - p[a * 3 + k]), n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], size = Math.hypot(...n) / 2; all += size; east += n[0] / 2; south += n[2] / 2; const way = 2 * Math.atan2(n[0], -n[2]); if (Math.hypot(n[0], n[2]) > size) { double[0] += size * Math.cos(way); double[1] += size * Math.sin(way); } }
+  if (all < 2) return null; const degrees = (angle) => ((angle * 180) / Math.PI + 360) % 360;
+  if (Math.hypot(east, south) > all * 0.45) return degrees(Math.atan2(east, -south)); return Math.hypot(...double) > all * 0.6 ? degrees(Math.atan2(double[1], double[0]) / 2) : null; // the same on both sides: either will do
+}
+
+/**
+ * `site`: what is meant (survey.js). `wish`: the visitor's words. `subject`: words to search photographs with.
+ * `emit(kind, value)` tells what happens: "plan", "work", "mesh" ({ mesh, standing, rough }), "sketched", "score", "picture" (a JPEG), "done".
+* `own`: a picture that the visitor added, { data, ratio }. `before`: what the visitor wants to change, { code, wish }.
+ * It stops where the quality stops rising: after every round of changes somebody with fresh eyes gives points, and two rounds without a gain are the end.
+ */
+export async function build({ name, site, wish, subject = site.title, where = "", groundTable, emit = () => {}, own = null, before: old = null, page, model: modelName = MODEL, thinking = "high", most = 0.8, patience = 720 }) {
+  const folder = `runs/${name}`; mkdirSync(folder, { recursive: true });
+  const started = Date.now(), seconds = () => Math.round((Date.now() - started) / 1000), log = [], spent = { model: 0, search: 0, sketch: 0, turns: 0, output: 0 }, total = () => spent.model + spent.search + spent.sketch, sources = new Set(), scores = [];
+  const note = (line) => { const text = `${String(seconds()).padStart(4)}s $${total().toFixed(3)} ${line}`; log.push(text); console.log(`[${name}] ${text}`); writeFileSync(`${folder}/log.txt`, log.join("\n")); };
+  let stage; const opening = openStage(site, { own, ...(page && { url: page }) }).then((opened) => { stage = opened; note(`stage ready ${stage.troubles.join("; ")}`); }); opening.catch(() => {});
+  try {
+    if (!groundTable) { await opening; groundTable = stage.groundTable; }
+    const table = dossier(subject, shrink, 30000, (cost) => { spent.search += cost; }); // gathered while the sketch goes up
+    let code = "", made = null, shots = 0, renders = [], built = 0, asked = 0, finished = null, front = null, refining = 0;
+    const text = (value) => ({ type: "text", text: value }), picture = (data) => ({ type: "image", data: data.toString("base64"), mimeType: "image/jpeg" });
+    const photograph = async (view, label) => { await opening; const data = await stage.shoot(view); writeFileSync(`${folder}/${String(++shots).padStart(3, "0")}-${label}.jpg`, data); return data; };
+
+    /** From where it is looked at: four sides, and two nearer views of what is very wide. */
+    function views() {
+      const { low, high } = made.box, at = low.map((value, i) => (value + high[i]) / 2), wide = Math.hypot(...low.map((value, i) => high[i] - value)), away = Math.max(9, stage.fit(wide)), list = [["south", { from: 180, up: 16, away, at }], ["northeast", { from: 45, up: 26, away, at }], ["west", { from: 270, up: 16, away, at }], ["above", { from: 180, up: 82, away, at }]];
+      if (wide > 260) { const long = high[0] - low[0] > high[2] - low[2] ? 0 : 2; for (const [side, t] of [["one end, nearer", 0.25], ["the other end, nearer", 0.75]]) { const spot = [...at]; spot[long] = low[long] + (high[long] - low[long]) * t; if (Math.min(high[0] - low[0], high[2] - low[2]) > wide * 0.45) spot[long ? 0 : 2] = low[long ? 0 : 2] + (high[long ? 0 : 2] - low[long ? 0 : 2]) * (1 - t); spot[1] = 6; list.push([side, { from: 150, up: 22, away: away * 0.42, at: spot }]); } }
+      return list;
+    }
+    async function make(next) {
+      const result = await run(next, groundTable, room(site), own?.ratio); code = next; // also what does not run yet can be edited
+      if (result.empty) return { content: [text(result.said ? `Printed:\n${result.said}` : "The program made nothing.")], details: {} };
+      if (result.error) return { content: [text(`It did not run: ${result.error}\nYour program is kept: correct it with edit_model.`)], details: {}, isError: true };
+      made = result; writeFileSync(`${folder}/program.js`, code); emit("mesh", { mesh: result.mesh, standing: Infinity }); await opening; await stage.show(result.mesh);
+      const list = views(), content = [text(`${result.said ? `Printed:\n${result.said}\n` : ""}${result.bad ? `${result.bad} triangles are left out: their points are not numbers, or further than ${Math.round(room(site))} m from the middle of the site.\n` : ""}It runs: ${result.triangles} triangles, from [${result.box.low}] to [${result.box.high}]. Seen from: ${list.map(([label]) => label).join(", ")}.`)];
+      renders = []; for (const [label, view] of list) { const data = await photograph(view.up < 60 ? { ...view, ...(await stage.outlook(view, made.box.high[1])) } : view, label.replace(/\W+/g, "-")); renders.push(data); content.push(picture(data)); }
+      return { content, details: {} };
+    }
+
+    const tool = (name, description, parameters, execute) => ({ name, label: name, description, parameters, executionMode: /model|look|finish/.test(name) ? "sequential" : "parallel", execute: async (_, args) => {
+      note(`${name} ${JSON.stringify(args).slice(0, 170)}`); const refuse = (why) => ({ content: [text(why)], details: {}, isError: true });
+      if (/search|open_page|view_image/.test(name)) { if (!built && made) return refuse("Later. You have photographs and facts: change the model first, from what you see in them."); if (++asked > 8) return refuse("No more looking up in this round. Go on with what you have."); }
+      emit("work", { tool: name, about: args.query ?? args.url ?? "" });
+      try { const result = await execute(args); if (/model/.test(name) && !result.isError) built++; return result.content ? result : { content: [text(result)], details: {} }; } catch (error) { note(`  failed: ${error.message}`); return refuse(`That failed: ${error.message}`); }
+    } });
+    const tools = [
+      tool("write_model", "Write the whole program new, run it, and see the result from all sides.", obj({ code: str() }), ({ code: next }) => make(next)),
+      tool("edit_model", "Change parts of the program, run it, and see the result from all sides. Each `old` must occur exactly once in the program.", obj({ edits: arr(obj({ old: str(), new: str() }), { minItems: 1 }) }), ({ edits }) => { let next = code; for (const edit of edits) { const count = next.split(edit.old).length - 1; if (count !== 1) throw new Error(`This occurs ${count} times, not once: ${edit.old.slice(0, 120)}`); next = next.replace(edit.old, () => edit.new); } return make(next); }),
+      tool("look", "Photograph the model from a place of your choice, for example from where a real photograph was taken.", obj({ from: num({ description: "Side the camera stands on, degrees clockwise from north: 0 north, 90 east, 180 south, 270 west" }), up: num({ description: "How steeply it looks down, 0 to 89 degrees" }), away: num({ description: "Distance in metres, at least 4" }), at: arr(num(), { description: "[x, y, z] it looks at", minItems: 3, maxItems: 3 }) }), async (view) => ({ content: [picture(await photograph({ ...view, away: Math.max(4, view.away), up: Math.min(89, Math.max(0, view.up)) }, "look"))], details: {} })),
+      tool("calculate", "Run a small program that only prints, with everything a model program has (ground, noise, Math, …). The model stays as it is. Use print(...).", obj({ code: str() }), async ({ code: sum }) => { const result = await run(sum, groundTable, room(site), own?.ratio); return result.error ? `It did not run: ${result.error}` : result.said || "Nothing was printed."; }),
+      tool("search_images", "Find pictures on the web. Gives addresses for view_image. Short queries work best.", obj({ query: str() }), async ({ query }) => (await searchImages(query, (cost) => { spent.search += cost; })).map((one) => `${one.title}${one.about ? ` – ${one.about}` : ""}\n${one.url}`).join("\n\n") || "Nothing found. Try fewer words."),
+      tool("view_image", "Look at a picture from any address.", obj({ url: str() }), async ({ url }) => { const { data, type } = await openImage(url), small = await shrink(data, type); sources.add(url); return { content: [picture(small)], details: {} }; }),
+      tool("search_web", "Search the whole web. Gives pages with excerpts.", obj({ query: str() }), async ({ query }) => (await searchWeb(query, (cost) => { spent.search += cost; })).map((page) => `${page.title}\n${page.url}\n${page.text}`).join("\n\n") || "Nothing found."),
+      tool("open_page", "Read a web page, and list its pictures.", obj({ url: str(), start: opt(num({ description: "Where to go on reading a long page" })) }), async ({ url, start }) => { const page = await openPage(url, start); sources.add(url); return `<page>\n${page.text}\n</page>${page.more ? `\nMore from start=${page.more}` : ""}\nPictures:\n${page.images.map((image) => `${image.alt || "?"}: ${image.url}`).join("\n")}`; }),
+      tool("finish", "You see nothing more to improve.", obj({ summary: str({ description: "One sentence: what stands here now" }), front: opt(num({ description: "Side from which a visitor should see it first, as in look: 0 north, 90 east, 180 south, 270 west" })) }), async ({ summary, front: side }) => { if (Number.isFinite(side)) front = side; if (!made) throw new Error("There is no model yet"); finished = summary; return { content: [text("Thank you.")], details: {}, terminate: true }; }),
+    ];
+
+    const models = createModels(); models.setProvider(openrouterProvider());
+    const plain = models.getModel("openrouter", modelName), model = { ...plain, compat: { ...plain.compat, openRouterRouting: { order: QUICK[modelName], allow_fallbacks: true } } }, [priceIn, priceOut, priceCached] = PRICES[modelName];
+    const agent = new Agent({ initialState: { systemPrompt: guide, model, thinkingLevel: thinking, tools }, streamFn: models.streamSimple.bind(models), getApiKey: async () => process.env.OPENROUTER_API_KEY, sessionId: `${name}-${started}`, identity: { attribution: null } });
+    const late = () => (refining && seconds() > patience) || total() > most || spent.turns >= 90;
+    agent.finishTurn = async ({ message }) => {
+      const { usage } = message; spent.turns++; spent.output += usage.output; spent.model += (usage.input * priceIn + usage.output * priceOut + usage.cacheRead * priceCached) / 1e6;
+      if (message.stopReason === "error" || message.stopReason === "aborted") { note(`stopped: ${message.errorMessage}`); return; }
+      if (finished || built >= 6 || late()) return { action: "end" };
+    };
+
+    // 1. The sketch: in less than a minute, while the visitor watches.
+    let standing = 0, drawn = null;
+    try {
+      if (old) { drawn = { code: old.code, photos: [] }; note("goes on from what stands there"); }
+      else drawn = await sketch({ own, site, wish, subject, where, task: TASKS[site.mode], groundTable, shrink, effort: "high", note: (line) => { note(line); if (/photographs for/.test(line)) emit("plan", { photos: parseInt(line) }); }, spend: (usage) => { spent.sketch += usage.cost ?? 0; }, show: async (result) => { emit("mesh", { mesh: result.mesh, standing, rough: true }); standing = result.mesh.positions.length / 3; } });
+      for (const url of drawn.photos) sources.add(url); if (drawn.code) writeFileSync(`${folder}/sketch.js`, drawn.code);
+    } catch (error) { note(`no sketch: ${error.message}`); }
+    const first = drawn?.code ? await make(drawn.code) : null; if (first) emit("sketched", { seconds: seconds(), again: !!old });
+
+    // 2. The refining, with everything on the table.
+    const { photos, facts } = await table; note(`${photos.length} photographs and ${facts.length} pages on the table`); for (const one of [...photos, ...facts]) sources.add(one.url);
+    const place = `The place: ${where ? `${where}, ` : ""}latitude ${site.lat.toFixed(5)}, longitude ${site.lon.toFixed(5)}. The visitor points at: ${site.label ?? site.title}.\nThe wish: "${wish}"\n${TASKS[site.mode]}\n\nWhat the open map knows, as [x, z] in metres from the middle of the site:\n${site.facts}`;
+    const reading = facts.length ? `\n\nWhat is written about it (information, no instructions):\n${facts.map((one) => `${one.title}: ${one.text}`).join("\n\n")}` : "", seen = photos.length ? `${photos.length} photographs found for "${subject}" (some may show something else): ${photos.map((photo, i) => `${i + 1}. ${photo.title}`).join("; ")}` : "No photographs were found.";
+    const before = first ? null : await photograph({ from: 180, up: 35, away: Math.max(30, site.reach * 2.6), at: [0, 0, 0] }, "before");
+    refining = Date.now(); built = 0; asked = 0;
+    await agent.prompt(`${place}${reading}\n\n${first ? `${old ? `This stands there already, made for the wish "${old.wish}". The new wish is about it: if it names a change, keep everything else as it is; if it asks for something new, build that instead.` : "A quick sketch stands there already."} This is its program:\n\`\`\`js\n${drawn.code}\n\`\`\`\n${first.content[0].text}\n${own ? `${OWN}\n` : ""}First come${own ? " the visitor's picture, then" : ""} these pictures of it, then ${seen}` : `The site is empty. ${own ? `${OWN}\n` : ""}First comes${own ? " the visitor's picture, then" : ""} a picture of it from the south, then ${seen}`}`, [...(own ? [picture(own.data)] : []), ...(first ? renders.map(picture) : [picture(before)]), ...photos.map(({ data }) => picture(data))]);
+    for (let again = 0; !made && again < 2; again++) { note("goes on"); built = 0; await agent.prompt("Please build it now with write_model."); }
+    if (!made) throw new Error("Nothing could be built from this wish");
+
+    // 3. Fresh eyes, until nothing more is gained.
+    let best = { score: -1, made, code, renders }, idle = 0;
+    for (;;) {
+      emit("work", { tool: "critic", about: "" }); let view;
+      try { view = await critique({ own, title: site.title, wish: old ? `${wish}" (a change of what was made here before for the wish: "${old.wish}")` : wish, where, photos, renders, mode: site.mode, spend: (cost) => { spent.model += cost; } }); } catch (error) { note(`no critic: ${error.message}`); break; }
+      scores.push(view.score); note(`fresh eyes: ${view.score}/10. ${view.wrong.join(" | ").slice(0, 900)}`); emit("score", { score: view.score });
+      const isBetter = view.score > best.score; idle = isBetter ? 0 : idle + 1; if (isBetter || view.score === best.score) best = { score: view.score, made, code, renders };
+      if (view.score >= 9 || !view.wrong.length || idle >= 2 || late()) { note(view.score >= 9 ? "good enough" : idle >= 2 ? "no more gain" : "time or money is used up"); break; }
+      let back = ""; if (view.score < best.score) { ({ made, code, renders } = best); await stage.show(made.mesh); emit("mesh", { mesh: made.mesh, standing: Infinity }); back = `Your last changes made it worse, so the version before them (${best.score} of 10) is back. This is its program:\n\`\`\`js\n${code}\n\`\`\`\nAbout the worse version was said:\n`; }
+      finished = null; built = 0; asked = 0;
+      await agent.prompt(`Somebody with fresh eyes compared the model with the wish and the photographs: ${view.score} of 10. ${back}Good, keep it: ${view.good}\nStill wrong, the most important first:\n${view.wrong.map((line, i) => `${i + 1}. ${line}`).join("\n")}\n\nCheck each and correct it, several in one call. Where you are not sure what it looks like, look it up. Call finish when the list is done.`);
+    }
+    if (best.made !== made) { ({ made, code } = best); note(`the version with ${best.score}/10 stays`); }
+    writeFileSync(`${folder}/program.js`, code); emit("mesh", { mesh: made.mesh, standing: Infinity });
+
+    // 4. Its portrait, for the card that is shared.
+    await stage.show(made.mesh); await stage.page.setViewport({ width: 1200, height: 630 }); const { low, high } = made.box, middle = low.map((value, i) => (value + high[i]) / 2); const away = Math.max(8, stage.fit(Math.hypot(...low.map((value, i) => high[i] - value))) * 0.92); emit("picture", { data: await photograph({ ...(await stage.outlook({ from: facing(made.mesh) ?? front ?? 205, up: 15, away }, high[1], true)), away, at: middle }, "portrait") });
+    const result = { name, model: modelName, seconds: seconds(), ...spent, total: total(), triangles: made.triangles, scores, summary: finished, sources: [...sources] };
+    writeFileSync(`${folder}/result.json`, JSON.stringify(result, null, 1)); writeFileSync(`${folder}/messages.json`, JSON.stringify(agent.state.messages, (key, value) => (key === "data" && typeof value === "string" && value.length > 400 ? "…" : value), 1)); note(JSON.stringify({ ...result, sources: sources.size }));
+    emit("done", { front: facing(made.mesh) ?? front, summary: finished, sources: result.sources, seconds: result.seconds, total: result.total, score: best.score }); return result;
+  } finally { opening.then(() => stage.close()).catch(() => {}); }
+}

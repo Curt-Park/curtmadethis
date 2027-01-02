@@ -54,5 +54,8 @@ export function makeGlobe(container) {
   };
   const stop = () => { spinning = false; };
   for (const event of ["pointerdown", "wheel"]) map.getContainer().addEventListener(event, stop, { passive: true });
-  return Object.assign(map, { rest: stop, wholeGlobe });
+  /** Shows another side of the globe, as long as nobody has touched it. */
+  let untouched = !still.matches; for (const event of ["pointerdown", "wheel"]) addEventListener(event, () => { untouched = false; }, { passive: true, once: true });
+  const turnTo = (lng, lat) => { if (!untouched || Math.abs(map.getZoom() - wholeGlobe()) > 0.3) return; stop(); map.easeTo({ center: [lng, Math.max(-28, Math.min(38, lat * 0.75))], duration: 2600, easing: (t) => t * t * (3 - 2 * t) }); };
+  return Object.assign(map, { rest: stop, wholeGlobe, turnTo });
 }

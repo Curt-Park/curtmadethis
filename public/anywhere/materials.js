@@ -71,24 +71,45 @@ vec2 cellOf(int way) {
   if (way < 20) return way == 0 ? vec2(3.4, 3.) : way == 1 ? vec2(3.3, 3.) : way == 2 ? vec2(3.2, 3.7) : way == 3 ? vec2(1.7, 3.9) : vec2(6.);
   if (way < 24) return way == 20 ? vec2(2.1, 3.3) : way == 21 ? vec2(3.6, 2.9) : way == 22 ? vec2(1.8, 3.2) : vec2(3.9, 3.3);
   if (way < 28) return way == 24 ? vec2(2.8, 2.95) : way == 25 ? vec2(3.1, 2.9) : way == 26 ? vec2(2.7, 3.2) : vec2(3.1, 2.8);
-  return way == 28 ? vec2(3.4, 2.9) : way == 29 ? vec2(3.2, 2.9) : way == 30 ? vec2(3.8, 3.4) : vec2(2.4, 3.1);
+  return way == 28 ? vec2(3.4, 2.9) : way == 29 ? vec2(3.2, 2.9) : way == 30 ? vec2(3.8, 3.4) : way == 31 ? vec2(2.4, 3.1) : way == 32 ? vec2(2.4, 3.) : vec2(2.6, 3.3);
+}
+
+/** A wooden frame filled with white plaster, and doors of paper between its posts; where the wood is dark, a Japanese town house: lattices along the street, a low floor above. */
+vec3 posts(vec3 wall, vec2 f, vec2 w, vec2 cell, float lone, float far, out vec3 glow) {
+  glow = vec3(0.);
+  bool dark = wall.g < .2; float near = 1. - far, worn = .86 + .24 * fbm(vec2(vPlace.x + vPlace.z, vRise) * .7 + vSeed);
+  if (vRise <= 0.) return vec3(.3, .29, .27) * worn;
+  vec3 wood = dark ? wall * .62 : vec3(.15, .085, .048), paper = vec3(.62, .57, .46), plaster = dark ? (lone < .3 ? vec3(.55, .5, .4) : wall) : wall;
+  if (vGrid.x < 0.) return plaster * worn;
+  float post = 1. - band(f.x, .045, .955, w.x), beam = max(1. - band(f.y, .03, .94, w.y), band(f.y, .8, .84, w.y)), opening, bars; vec2 b;
+  if (dark) { vec4 r = cell.y < .5 ? vec4(.045, .955, .12, .8) : vec4(.1, .9, .34, .78); opening = lone < .15 ? 0. : pane(f, r, w); b = vec2(f.x * 24., 0.); bars = mix(.55, 1. - band(fract(b.x), .28, .8, fwidth(b.x)), 1. - smoothstep(.4, 1.1, fwidth(b.x))); paper *= .42; }
+  else { opening = lone < .38 ? 0. : pane(f, vec4(.1, .9, .24, .8), w); b = vec2(f.x * 16., f.y * 11.); vec2 bw = fwidth(b); bars = mix(.3, max(1. - band(fract(b.x), .13, .87, bw.x), 1. - band(fract(b.y), .13, .87, bw.y)), 1. - smoothstep(.4, 1.1, max(bw.x, bw.y))); bars = max(bars, 1. - band(fract(f.x * 2.5), .06, .94, w.x * 2.5)); }
+  vec3 door = mix(paper, wood, clamp(bars, 0., 1.));
+  glow = opening * (1. - clamp(bars, 0., 1.)) * dusk * step(lone, .8) * vec3(1., .62, .3) * .55 * (.5 + lone);
+  vec3 color = mix(plaster * worn, door, opening); color = mix(color, wood * worn, max(post, beam) * mix(1., .75, far));
+  return dark ? color : mix(color, vec3(.34, .33, .31) * worn, 1. - smoothstep(.3, .36, vRise)); // foundation stones
 }
 
 /** Colour of a wall. \`glow\` returns light that does not depend on the sun: mirrored sky and lamps. \`quiet\`: no shops on the ground floor. */
 vec3 facade(vec3 wall, int way, bool quiet, vec3 n, float reach, out vec3 glow, out float glass) {
-  int style = way < 20 ? way : way == 23 || way == 29 ? 0 : 1;
+  int style = way < 20 ? way : way == 23 || way == 29 || way == 33 ? 0 : 1; bool gypsum = way == 33;
   glow = vec3(0.); glass = 0.;
   vec3 along = vec3(-n.z, 0., n.x), V = normalize(vPlace - cameraPosition);
   vec2 size = cellOf(way);
+  if (gypsum) way = 23;
   vec2 g = vGrid, w = max(fwidth(g), vec2(1e-4)), cell = floor(g), f = fract(g), metres = g * size;
   float kind = fract(vSeed * 3.7), lone = hash21(cell + floor(vSeed * 7.)), other = hash21(cell * 1.7 + 31. + floor(vSeed * 3.)), far = smoothstep(.22, .8, max(w.x, w.y)), fine = 1. - smoothstep(60., 260., reach);
 
+  if (way == 32) return posts(wall, f, w, cell, lone, far, glow);
+
   // the wall itself
+  float fresh = smoothstep(.62, .78, min(wall.r, min(wall.g, wall.b))); // whitewash is renewed every spring
+  if (way == 29 && cell.y < .5 && wall.r < .22 && wall.g > wall.r * .42) wall = vec3(.66, .62, .54); // a chalet stands on plastered stone
   bool brick = wall.r > wall.b * 1.7 && style != 3 && (way < 20 || way == 22 || way == 25 || way == 28 || way == 31);
   vec3 plain = wall;
   float soot = fbm(vec2(metres.x * .5 + vSeed, vRise * .06)), streak = noise2(vec2(metres.x * 2.3, vRise * .12 + vSeed));
-  wall *= .74 + .4 * soot;
-  wall *= 1. - (way == 23 ? .05 : .2) * smoothstep(.55, .9, streak) * (1. - smoothstep(400., 1500., reach));
+  wall *= mix(.74 + .4 * soot, .97 + .06 * soot, fresh);
+  wall *= 1. - (way == 23 ? .05 : .2) * (1. - fresh) * smoothstep(.55, .9, streak) * (1. - smoothstep(400., 1500., reach));
   if (brick) {
     vec2 b = vec2(metres.x / .23, vRise / .078); b.x += .5 * mod(floor(b.y), 2.);
     vec2 bw = fwidth(b), bf = fract(b); float mortar = 1. - band(bf.x, .05, .95, bw.x) * band(bf.y, .1, .9, bw.y), near = (1. - smoothstep(.4, 1.1, max(bw.x, bw.y))) * (style == 5 && vGrid.x == 0. ? .3 : 1.);
@@ -102,6 +123,9 @@ vec3 facade(vec3 wall, int way, bool quiet, vec3 n, float reach, out vec3 glow, 
     vec2 joint = abs(fract(vec2(g.x, g.y)) - .5); wall *= 1. - (way == 27 ? .42 : .22) * smoothstep(way == 27 ? .482 : .488, .5, max(joint.x, joint.y)) * (1. - far); // panel joints
     wall *= .94 + .12 * hash21(cell + 3.);
   } else wall *= .95 + .1 * noise2(metres * 9.) * fine;
+
+  vec3 white = vec3(.74, .71, .64) * (.86 + .2 * soot);
+  if (gypsum && g.x >= 0. && vRise > 3.) { float zigzag = abs(fract(metres.x * 1.6) - .5) * .12; wall = mix(wall, white, max(band(f.y, .93, 1.01, w.y), band(f.y + zigzag, .1, .16, w.y)) * (1. - far * .6)); } // bands between the floors
 
   if (style == 8) { // a church: tall arched windows between buttresses
     if (vRise <= 0.) return wall;
@@ -118,7 +142,8 @@ vec3 facade(vec3 wall, int way, bool quiet, vec3 n, float reach, out vec3 glow, 
     r = way == 20 ? vec4(.27, .73, cell.y > .5 ? .07 : .2, .84) : way == 21 ? vec4(.05, .95, .32, .9) : way == 22 ? vec4(.23, .77, .24, .8) : way == 23 ? vec4(.36, .64, .42, .76)
       : way == 24 ? (lone > .72 ? vec4(.36, .64, .52, .82) : vec4(.13, .87, kind < .5 ? .1 : .32, .82)) : way == 25 ? (lone > .8 ? vec4(.34, .66, .5, .82) : vec4(.17, .83, .3, .83)) : way == 26 ? vec4(.34, .66, kind < .4 ? .08 : .26, .82)
       : way == 27 ? (third < 1. ? vec4(.06, .94, .32, .9) : third < 2. ? vec4(.28, .72, .34, .84) : vec4(.18, .82, .34, .84)) : way == 28 ? vec4(.26, .74, .34, .8) : way == 29 ? vec4(.32, .68, .3, .78) : way == 30 ? vec4(.12, .88, .22, .8) : vec4(.27, .73, .24, .8);
-    if ((way == 23 && lone > .34) || (way == 28 && lone > .62)) { if (!(way == 23 && cell.y < .5 && other < .3)) return wall; r = vec4(.34, .66, .02, .72); }
+    if (gypsum) r = vec4(.3, .7, .3, .74);
+    if ((way == 23 && lone > (gypsum ? .9 : .34)) || (way == 28 && lone > .62)) { if (!(way == 23 && cell.y < .5 && other < .3)) return wall; r = vec4(.34, .66, .02, .72); }
     if (quiet && cell.y < .5 && way != 21 && way != 23 && lone < .16) r = vec4(.33, .67, .02, .76); // a front door
   }
   bool shop = !quiet && cell.y < .5 && style > 0 && style < 4;
@@ -166,7 +191,8 @@ vec3 facade(vec3 wall, int way, bool quiet, vec3 n, float reach, out vec3 glow, 
   if (way == 21) bars = max(bars, band(abs(fract(behind.x * 2.) - .5), .47, .6, w.x * 2.) * (1. - far));
   if (way == 23 || way == 30) bars = max(bars, step(.72, fract(behind.x * size.x * 6.)) * (1. - smoothstep(.2, .6, w.x * size.x * 6.)) * (shop ? 0. : .85)); // a grille
   vec3 frame = kind > .5 ? vec3(.55) : vec3(.07, .07, .075), reveal = wall * (behind.y > r.w ? .32 : behind.y < r.z ? 1.05 : .55);
-  if (way == 20 || way == 21 || way == 25 || way == 29 || way == 31) frame = vec3(.62, .61, .58); else if (way == 24) frame = vec3(.4); else if (way == 26) frame = vec3(.2, .13, .08); else if (way == 23) frame = vec3(.06, .045, .035);
+  if (way == 20 || way == 21 || way == 25 || way == 29 || way == 31) frame = vec3(.62, .61, .58); else if (way == 24) frame = vec3(.4); else if (way == 26) frame = vec3(.2, .13, .08); else if (way == 23) frame = fresh > .5 && kind < .75 ? vec3(.03, .12, .34) : vec3(.06, .045, .035); // blue wood in whitewashed walls
+  if (gypsum) wall = mix(wall, white, pane(f, r + vec4(-.07, .07, -.05, .15), w) * (1. - far * .5));
   float near = 1. - far;
   if (!shop && (way == 20 || way == 22 || way == 31 || way == 29)) { // stone or wood around the windows
     float trim = way == 29 ? pane(f, r + vec4(-.045, .045, -.05, .05), w) : way == 20 ? pane(f, r + vec4(-.06, .06, 0., .05), w) : pane(f, vec4(r.x - .05, r.y + .05, r.w, r.w + .075), w) + pane(f, vec4(r.x - .05, r.y + .05, r.z - .045, r.z), w);
@@ -309,6 +335,8 @@ export function buildingMaterials(clock, rise, time, above = NOTHING) {
           wall *= .8 + .36 * fbm(vPlace.xz * .3 + vSeed);
           wall *= mix(.93, mix(.46, 1.2, smoothstep(.1, .8, 1. - round)), near) * mix(1., .82 + .24 * smoothstep(0., .25, lap), near * lapNear);
           wall *= 1. - .16 * smoothstep(.58, .8, fbm(vPlace.xz * 1.1 + 4.)) * near;
+        } else if (style == 34) { // thatch
+          float straw = noise2(vec2(vGrid.x * 9., vGrid.y * 1.2)) * .5 + noise2(vec2(vGrid.x * 31., vGrid.y * 3.)) * .5; wall *= (.62 + .6 * mix(.5, straw, 1. - smoothstep(60., 300., reach))) * (.84 + .3 * fbm(vPlace.xz * .3 + vSeed));
         } else if (style == 16) { // sheets of metal, joined by standing seams
           float row = vGrid.x / .62, w = fwidth(row), seam = abs(fract(row) - .5) * 2., near = 1. - smoothstep(.3, .95, w), sheet = hash21(vec2(floor(row), floor(vGrid.y * .4 + hash21(vec2(floor(row), 3.)) * 3.)));
           wall *= (.8 + .3 * fbm(vPlace.xz * .22 + vSeed)) * mix(1., (.9 + .2 * sheet) * mix(1., .62, smoothstep(.78, .92, seam)) * (1. + .3 * smoothstep(.93, .99, seam)), near); polish = .55;
@@ -319,8 +347,9 @@ export function buildingMaterials(clock, rise, time, above = NOTHING) {
         } else if (style >= 13 && style < 16) { wall = timber(wall, style, reach);
         } else if (style == 10) { // flat roofs: gravel and tar, patched and stained
           vec2 q = vPlace.xz; float stain = fbm(q * .16 + vSeed), near = 1. - smoothstep(80., 500., reach);
-          wall *= .52 + .72 * stain;
-          wall *= 1. - .3 * smoothstep(.56, .7, fbm(q * .5 + vSeed * 3.));
+          float fresh = smoothstep(.62, .78, min(wall.r, min(wall.g, wall.b))); // whitewashed, as in the Cyclades
+          wall *= mix(.52 + .72 * stain, .9 + .14 * stain, fresh);
+          wall *= 1. - .3 * (1. - fresh) * smoothstep(.56, .7, fbm(q * .5 + vSeed * 3.));
           vec2 sheet = q * mat2(.96, .28, -.28, .96) / vec2(1., 9.); vec2 seam = abs(fract(sheet) - .5);
           wall *= 1. - .22 * smoothstep(.45, .5, max(seam.x, seam.y)) * near * step(.4, fract(vSeed * 1.3));
           wall *= .86 + .28 * noise2(q * 14.) * near;
@@ -329,10 +358,22 @@ export function buildingMaterials(clock, rise, time, above = NOTHING) {
           if (vGrid.x != 0.) { // a wall of cut blocks, not a statue
             vec2 b = vec2(vGrid.x * 4. / 1.1, vRise / .55); b.x += .5 * mod(floor(b.y), 2.); vec2 w = fwidth(b), q = fract(b); float fine = 1. - smoothstep(.25, .9, max(w.x, w.y));
             wall *= mix(1., (.88 + .2 * hash21(floor(b))) * mix(.72, 1., band(q.x, .03, .97, w.x) * band(q.y, .05, .95, w.y)), fine);
-            float pier = abs(fract(vGrid.x * .5) - .5); wall *= 1. - .14 * smoothstep(.3, .33, pier) * step(0., flatNormal.y + .5);
+            float pier = abs(fract(vGrid.x * .5) - .5); wall *= 1. - .14 * smoothstep(.3, .33, pier) * step(0., flatNormal.y + .5) * step(0., vGrid.x);
           }
           if (style == 7) wall *= (.8 + .36 * stain) * (1. - .22 * smoothstep(.55, .9, run)) * (1. + (noise2(vPlace.xy * 5. + vPlace.z * 3.7) - .5) * .16 * near);
           else { wall *= .88 + .22 * stain; polish = 1.; }
+        } else if (style >= 35 && style <= 39) { // what visitors lay on the ground or hang up: lawn, earth, water, lamps and screens, paving
+          vec2 q = vPlace.xz; float near = 1. - smoothstep(40., 260., reach);
+          if (style == 35) wall *= (.74 + .44 * fbm(q * .33 + vSeed)) * mix(1., .7 + .6 * (noise2(q * 17.) * .5 + noise2(q * 47.) * .5), near);
+          else if (style == 36) wall *= (.88 + .2 * fbm(q * .45 + vSeed)) * (1. + (noise2(q * 21.) - .5) * .18 * near);
+          else if (style == 37) { vec3 v = normalize(vPlace - cameraPosition), n = normalize(vec3((noise2(q * .9 + vec2(time * .5, 0.)) - .5) * .12, 1., (noise2(q * .9 - vec2(0., time * .4)) - .5) * .12)), R = reflect(v, n); R.y = abs(R.y) + .02; wall *= .55; glow = skyLight(normalize(R)) * (.05 + .7 * pow(1. - clamp(dot(-v, n), 0., 1.), 4.)); glassy = .9; }
+          else if (style == 38) { glow = wall * mix(.62, 1.55, dusk); wall *= .3; }
+          else { vec2 b = q / .62; b.x += .5 * mod(floor(b.y), 2.); vec2 w = fwidth(b), f = fract(b); float fine = 1. - smoothstep(.25, .9, max(w.x, w.y)); wall *= (.9 + .2 * fbm(q * .4 + vSeed)) * mix(1., (.9 + .18 * hash21(floor(b))) * mix(.66, 1., band(f.x, .03, .97, w.x) * band(f.y, .03, .97, w.y)), fine); }
+        } else if (style == 40) { wall *= .95 + .08 * fbm(vPlace.xz * .2 + vRise * .1 + vSeed); polish = .5; // glazed or painted, kept clean
+        } else if (style == 41) { // polished until the sky shows in it: gold, bronze, chrome, glass figures
+          vec3 v = normalize(vPlace - cameraPosition), n = inverseTransformDirection(normalize(vNormal), viewMatrix); if (dot(n, v) > 0.) n = -n; vec3 R = reflect(v, n); float up = R.y; R.y = abs(R.y) + .02;
+          float edge = pow(1. - clamp(dot(-v, n), 0., 1.), 3.); vec3 seen = mix(vec3(.16, .15, .14) * (1. - .8 * dusk), skyLight(normalize(R)), smoothstep(-.25, .2, up)); vec3 tint = wall / max(.25, max(wall.r, max(wall.g, wall.b)));
+          glow = seen * mix(tint, vec3(1.), edge * .6) * (.5 + .4 * edge); wall *= .5; glassy = .6;
         } else if (gl_FrontFacing || style == 5) wall = facade(wall, style, quiet, flatNormal, reach, glow, glassy);
         else wall *= .7;
         if (aboveArea.w > 0. && (style == 10 || style == 11 || style == 16)) wall = mix(wall, photo(vPlace.xz).rgb * .68, aboveArea.w * mix(.6, 1., smoothstep(50., 220., reach)) * (1. - smoothstep(24., 60., vRise))); // what lies on this roof, as it was seen; tall houses lean in such pictures
