@@ -70,6 +70,11 @@
 .words > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .words b { font-weight: 600; }
 .words > span { font-size: 14px; color: #5b5b66; }
+#job:not(.done) .what { padding-right: 58px; }
+#job .stop { position: absolute; top: 10px; right: 10px; min-width: 40px; height: 40px; padding: 0 12px; border: 0; border-radius: 20px; background: transparent; color: #5b5b66; font-size: 22px; line-height: 1; cursor: pointer; }
+#job .stop:hover { background: #0000000f; color: #111; }
+#job .stop.sure { background: #c8352b; color: #fff; font-size: 14px; font-weight: 600; }
+#job:has(.stop.sure) time { visibility: hidden; }
 #job time { font-variant-numeric: tabular-nums; font-size: 14px; color: #5b5b66; }
 .see { padding: 8px 15px; border-radius: 17px; background: #111; color: #fff; font-size: 14px; font-weight: 600; }
 #job .long { padding: 10px 14px 14px; border-radius: 0 0 26px 26px; background: #fff; border-top: 1px solid #ececf2; }

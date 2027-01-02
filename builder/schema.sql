@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS made (
   removed INTEGER,              -- when its maker took it back: words and name are gone then
   began INTEGER,                -- when a builder was free for it
   photo INTEGER,                -- the visitor added a picture
+  gave_way TEXT,                -- to which newer thing, so that it comes back if that one is stopped or fails
   front INTEGER,                -- the side to see it from first, in degrees clockwise from north
   post TEXT, told INTEGER       -- the maker's post on X that mentions the bot, and when it was answered
 );

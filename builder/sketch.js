@@ -1,6 +1,6 @@
 // The first minute: a few photographs, one answer, and the building rises while the program is still being written.
 import { readFileSync } from "node:fs";
-import { fail } from "./purse.js";
+import { fail, within } from "./purse.js";
 import { openImage, openPage, searchWeb } from "./research.js";
 import { room, run } from "./sandbox.js";
 
@@ -87,7 +87,7 @@ export async function dossier(title, shrink, patience, spend) {
 export async function sketch({ site, wish, subject = site.title, where = "", task = "", groundTable, shrink, show, note, spend, model = "moonshotai/kimi-k3.2-flash", effort = "low", photos, own = null, plan = null }) {
   photos ??= await glance(subject, shrink, 7000, (cost) => spend({ cost })); note(`${photos.length} photographs for the sketch`);
   const words = `The place: ${where ? `${where}, ` : ""}latitude ${site.lat.toFixed(5)}, longitude ${site.lon.toFixed(5)}. The visitor points at: ${site.label ?? site.title}.\nThe wish: "${wish}"\n${task}\n\nWhat the open map knows, as [x, z] in metres from the middle of the site:\n${site.facts}\n\n${photos.length ? `Photographs found for "${subject}" (some may show something else): ${photos.map((photo) => photo.title).join("; ")}` : "There are no photographs."}${own ? `\n\n${OWN}` : ""}${plan ? `\n\n${planned(plan)}` : ""}`;
-  const response = await fetch("https://openrouter.ai/api/v1/chat/completions", { method: "POST", headers: { Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`, "Content-Type": "application/json" }, signal: AbortSignal.timeout(300000),
+  const response = await fetch("https://openrouter.ai/api/v1/chat/completions", { method: "POST", headers: { Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`, "Content-Type": "application/json" }, signal: within(300000),
     body: JSON.stringify({ model, stream: true, usage: { include: true }, max_tokens: 40000, reasoning: effort === "none" ? { enabled: false } : { effort }, provider: QUICK[model] ? { order: QUICK[model] } : { sort: "throughput" }, messages: [{ role: "system", content: (plan ? DRAFT : TASK) + tools }, { role: "user", content: [{ type: "text", text: words }, ...[...(own ? [own] : []), ...photos].map(({ data }) => ({ type: "image_url", image_url: { url: `data:image/jpeg;base64,${data.toString("base64")}` } }))] }] }) });
   if (!response.ok) { const said = await response.text(); let error = { code: response.status, message: said.slice(0, 300) }; try { error = { ...error, ...JSON.parse(said).error }; } catch { /* plain words */ } fail(error, "The sketch failed: "); }
   let text = "", rest = "", shown = 0, best = "", busy = null, begun = false, thinking = false, provider = "";

@@ -1,3 +1,9 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+
+/** Inside `stopping.run(signal, …)` every question to an AI ends at once when its visitor stops the build: nobody pays for what nobody wants. */
+export const stopping = new AsyncLocalStorage(), halt = () => stopping.getStore()?.throwIfAborted();
+export const within = (time) => { const stop = stopping.getStore(), late = AbortSignal.timeout(time); return stop ? AbortSignal.any([late, stop]) : late; };
+
 // Whether the AI can still be paid. The only limit on building is the one set for the key at OpenRouter.
 const SAYS = "The AI budget is used up, so nothing new can be built right now. Everything that stands can still be visited. Please come back later.";
 export class Empty extends Error { constructor() { super(SAYS); this.status = 503; } }

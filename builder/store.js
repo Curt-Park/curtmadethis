@@ -9,7 +9,7 @@ export function openStore(file) {
   mkdirSync(file.replace(/\/[^/]*$/, ""), { recursive: true });
   const db = new DatabaseSync(file), cached = new Map(), sql = (text) => { if (!cached.has(text)) cached.set(text, db.prepare(text)); return cached.get(text); };
   db.exec("PRAGMA journal_mode = WAL"); db.exec(readFileSync(new URL("./schema.sql", import.meta.url), "utf8"));
-  const columns = db.prepare("PRAGMA table_info(made)").all().map(({ name }) => name); for (const name of ["began", "photo", "front"]) if (!columns.includes(name)) db.exec(`ALTER TABLE made ADD COLUMN ${name} INTEGER`);
+  const columns = db.prepare("PRAGMA table_info(made)").all().map(({ name }) => name); for (const [name, type] of [["began", "INTEGER"], ["photo", "INTEGER"], ["front", "INTEGER"], ["gave_way", "TEXT"]]) if (!columns.includes(name)) db.exec(`ALTER TABLE made ADD COLUMN ${name} ${type}`);
   const CARD = "SELECT made.*, people.handle, people.name, people.picture, (SELECT COUNT(*) FROM likes WHERE likes.made = made.id) AS likes, EXISTS (SELECT 1 FROM likes WHERE likes.made = made.id AND likes.person = ?) AS liked FROM made JOIN people ON people.id = made.person";
   const card = (row) => row && { id: row.id, wish: row.wish, place: row.place, label: row.label, mode: row.mode, lat: row.lat, lon: row.lon, reach: row.reach, rings: JSON.parse(row.rings), state: row.state, asked: row.asked, finished: row.finished, hidden: row.hidden, photo: !!row.photo, front: row.front, likes: row.likes, liked: !!row.liked, by: { id: row.person, handle: row.handle, name: row.name, picture: row.picture } };
   if (!sql("SELECT 1 FROM notes WHERE key = 'salt'").get()) sql("INSERT INTO notes VALUES ('salt', ?)").run(randomBytes(32).toString("hex")); const mark = (person) => hash(`${sql("SELECT value FROM notes WHERE key = 'salt'").get().value} ${person}`), stale = () => sql("DELETE FROM used WHERE at < ?").run(Date.now() - DAY);
@@ -35,7 +35,13 @@ export function openStore(file) {
       return near.filter((other) => { const far = apart(mine, other), ratio = other.reach / mine.reach; return mine.mode === other.mode ? far < Math.max(3, Math.min(mine.reach, other.reach) * 0.7) && (mine.mode === "replace" ? ratio < 2.5 : ratio > 0.4 && ratio < 2.5) : mine.mode === "replace" && far < mine.reach * 0.5 && other.reach < mine.reach * 1.2; }).map((other) => other.id);
     },
     /** From now on it is what stands there. What it covers steps back into the history. */
-    stand(id) { for (const other of this.covers(id)) sql("UPDATE made SET hidden = ? WHERE id = ?").run(Date.now(), other); },
+    stand(id) { for (const other of this.covers(id)) sql("UPDATE made SET hidden = ?, gave_way = ? WHERE id = ?").run(Date.now(), id, other); },
+    /** It did not come to anything: what had made room for it stands again. Gives back which. */
+    restore(id) { const back = sql("SELECT id FROM made WHERE gave_way = ? AND removed IS NULL").all(id).map((one) => one.id); sql("UPDATE made SET hidden = NULL, gave_way = NULL WHERE gave_way = ?").run(id); return back; },
+    /** Its maker stops it while it is being built. Gives back what stands again, or null if there is nothing to stop. */
+    stop(id, person) { const { changes } = sql("UPDATE made SET state = 'failed', finished = ?, removed = ?, wish = '', post = NULL WHERE id = ? AND person = ? AND state = 'building'").run(Date.now(), Date.now(), id, person); return changes ? this.restore(id) : null; },
+    /** What this person is having built right now. */
+    building(person) { return this.card(sql("SELECT id FROM made WHERE person = ? AND state = 'building'").get(person)?.id ?? "", person) ?? null; },
     finish(id, { state, cost = 0, score = null, scores = [] }) { sql("UPDATE made SET state = ?, finished = ?, cost = ?, score = ?, scores = ? WHERE id = ?").run(state, Date.now(), cost, score, JSON.stringify(scores), id); },
     card(id, person = "") { return card(sql(`${CARD} WHERE made.id = ? AND removed IS NULL`).get(person, id)); },
     near(lat, lon, person = "", wide = 0.035) { return sql(`${CARD} WHERE hidden IS NULL AND removed IS NULL AND state != 'failed' AND lat BETWEEN ? AND ? AND lon BETWEEN ? AND ? ORDER BY asked LIMIT 200`).all(person, lat - wide, lat + wide, lon - wide / Math.max(0.1, Math.cos((lat * Math.PI) / 180)), lon + wide / Math.max(0.1, Math.cos((lat * Math.PI) / 180))).map(card); },

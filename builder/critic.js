@@ -1,5 +1,5 @@
 // Fresh eyes: somebody who did not build it compares the model with the photographs.
-import { fail } from "./purse.js";
+import { fail, within } from "./purse.js";
 import { ask, see } from "./study.js";
 
 const TASK = `You judge a 3D model in a shared 3D Earth, which somebody else made from a visitor's wish. The wish decides. If it means a real thing, compare with the photographs, with the eyes of somebody who lives there. If it means something that does not exist, the photographs only show what such things look like: judge how well the wish has come true, and how well it is made.
@@ -9,7 +9,7 @@ Answer with JSON only: {"score": 0 to 10 (10: a fine model maker would be proud 
 export async function critique({ title, wish, where = "", mode, photos, own = null, renders, spend, model = "moonshotai/kimi-k3.2-flash" }) {
   const show = (data) => ({ type: "image_url", image_url: { url: `data:image/jpeg;base64,${data.toString("base64")}` } });
   const content = [{ type: "text", text: `The place: ${[title, where].filter(Boolean).join(", ") || "no name"}\nThe wish: "${wish}"${mode === "add" ? "\nIt was added to what stands there." : ""}\n\n${photos.length ? "Photographs (a few may show something else, leave those aside):" : "There are no photographs."}` }, ...photos.slice(0, 9).map(({ data }) => show(data)), ...(own ? [{ type: "text", text: "The picture that the visitor added to the wish, to be shown or as an example, as the wish says:" }, show(own.data)] : []), { type: "text", text: "The model, from the south, the north-east, the west and above, and sometimes from nearer:" }, ...renders.map(show)];
-  const response = await fetch("https://openrouter.ai/api/v1/chat/completions", { method: "POST", headers: { Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`, "Content-Type": "application/json" }, signal: AbortSignal.timeout(150000), body: JSON.stringify({ model, max_tokens: 12000, usage: { include: true }, reasoning: { effort: "high" }, ...(/moonshotai/.test(model) && { provider: { order: ["moonshotai", "fireworks"] } }), messages: [{ role: "system", content: TASK }, { role: "user", content }] }) });
+  const response = await fetch("https://openrouter.ai/api/v1/chat/completions", { method: "POST", headers: { Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`, "Content-Type": "application/json" }, signal: within(150000), body: JSON.stringify({ model, max_tokens: 12000, usage: { include: true }, reasoning: { effort: "high" }, ...(/moonshotai/.test(model) && { provider: { order: ["moonshotai", "fireworks"] } }), messages: [{ role: "system", content: TASK }, { role: "user", content }] }) });
   const answer = await response.json(); if (answer.error) fail(answer.error); spend(answer.usage?.cost ?? 0);
   const text = answer.choices[0].message.content ?? "", found = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
   return { score: Number(found.score) || 0, good: String(found.good ?? ""), wrong: (found.wrong ?? []).map(String).slice(0, 7) };

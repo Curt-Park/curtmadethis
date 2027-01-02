@@ -9,7 +9,7 @@ import { shrink, warmUp } from "./darkroom.js";
 import { find } from "./find.js";
 import { judge } from "./judge.js";
 import { pack } from "./pack.js";
-import { Empty, isOpen, until } from "./purse.js";
+import { Empty, isOpen, stopping, until } from "./purse.js";
 import { openStore } from "./store.js";
 import { sameAs, sitesAt } from "./survey.js";
 import { connectX } from "./x.js";
@@ -56,19 +56,27 @@ function start(person, site, wish, where, subject, groundTable, own, real) {
   const id = store.begin(person.id, site, wish, where); if (own) { writeFileSync(`${WORLD}/${id}.photo.jpg`, own.data); store.withPhoto(id); } writeFileSync(`${WORLD}/${id}.ask`, JSON.stringify({ site, wish, where, subject, groundTable, real })); work(id, { site, wish, where, subject, groundTable, real }); return id;
 }
 function work(id, { site, wish, where, subject, groundTable, real }) {
-  const job = { news: [], mesh: null, listeners: new Set(), stands: false, scores: [], score: null, cost: 0, covers: store.covers(id) }; jobs.set(id, job);
+  const job = { news: [], mesh: null, listeners: new Set(), stands: false, scores: [], score: null, cost: 0, covers: store.covers(id), stop: new AbortController() }; jobs.set(id, job);
   const tell = (one) => { if (one.kind !== "mesh") job.news.push(one); for (const listener of job.listeners) listener(one); }, asked = Date.now(); let began = asked;
   const emit = (kind, value) => {
+    if (job.stop.signal.aborted) return;
     if (kind === "mesh") { const mesh = pack(value.mesh); job.mesh = mesh; if (!job.stands && !value.rough) { job.stands = true; store.stand(id); } if (!value.rough) writeFileSync(`${WORLD}/${id}.json`, JSON.stringify(mesh)); return tell({ kind, mesh, standing: Number.isFinite(value.standing) ? value.standing : null, rough: !!value.rough, covers: job.covers }); }
     if (kind === "picture") { writeFileSync(`${WORLD}/${id}.jpg`, value.data); rmSync(`${WORLD}/${id}.thumb.jpg`, { force: true }); return; }
     if (kind === "done") { job.empty = !!value.ranOut; job.cost = value.total; job.score = value.score; if (Number.isFinite(value.front)) store.withFront(id, value.front); return; }
     if (kind === "score") job.scores.push(value.score);
     tell({ kind, ...value, at: Math.round((Date.now() - began) / 1000) });
   };
-  const run = () => { began = Date.now(); store.started(id); job.news = job.news.filter(({ kind }) => kind !== "wait"); tell({ kind: "start" }); const old = site.id?.startsWith("again-") ? { code: program(site.id.slice(6)), wish: site.before } : null; return build({ page: `${HOME}/anywhere/`, own: keptPhoto(id), before: old?.code ? old : null, name: `world-${id}`, site, wish, where, subject, groundTable, study: !!real, emit }).then(() => "done", (error) => { console.error(`${id}: ${error.stack}`); if (error instanceof Empty) job.empty = true; return job.stands ? "done" : "failed"; }).then((state) => {
-    rmSync(`${WORLD}/${id}.ask`, { force: true }); if (existsSync(`runs/world-${id}/program.js`)) writeFileSync(`${WORLD}/${id}.js`, readFileSync(`runs/world-${id}/program.js`)); store.finish(id, { state, cost: job.cost, score: job.score, scores: job.scores }); tell({ kind: state, ...(job.empty && { empty: new Empty().message }), at: Math.round((Date.now() - began) / 1000) }); for (const listener of job.listeners) listener(null); setTimeout(() => jobs.delete(id), 6e5);
+  const run = () => { began = Date.now(); store.started(id); job.news = job.news.filter(({ kind }) => kind !== "wait"); tell({ kind: "start" }); const old = site.id?.startsWith("again-") ? { code: program(site.id.slice(6)), wish: site.before } : null; return stopping.run(job.stop.signal, () => build({ page: `${HOME}/anywhere/`, own: keptPhoto(id), before: old?.code ? old : null, name: `world-${id}`, site, wish, where, subject, groundTable, study: !!real, emit })).then(() => "done", (error) => { if (job.stop.signal.aborted) return "stopped"; console.error(`${id}: ${error.stack}`); if (error instanceof Empty) job.empty = true; return job.stands ? "done" : "failed"; }).then((state) => {
+    if (job.stop.signal.aborted) return; const back = state === "failed" ? store.restore(id) : undefined;
+    rmSync(`${WORLD}/${id}.ask`, { force: true }); if (existsSync(`runs/world-${id}/program.js`)) writeFileSync(`${WORLD}/${id}.js`, readFileSync(`runs/world-${id}/program.js`)); store.finish(id, { state, cost: job.cost, score: job.score, scores: job.scores }); tell({ kind: state, back, ...(job.empty && { empty: new Empty().message }), at: Math.round((Date.now() - began) / 1000) }); for (const listener of job.listeners) listener(null); setTimeout(() => jobs.delete(id), 6e5);
   }); };
-  queue.push({ run, wait: (ahead) => { job.news = job.news.filter(({ kind }) => kind !== "wait"); tell({ kind: "wait", ahead }); } }); advance();
+  queue.push({ id, run, wait: (ahead) => { job.news = job.news.filter(({ kind }) => kind !== "wait"); tell({ kind: "wait", ahead }); } }); advance();
+}
+
+/** Its maker does not want it after all: the builders stop at once, and what stood there before stands again. */
+function halt(id, person) {
+  const back = store.stop(id, person); if (!back) return null; const job = jobs.get(id), at = queue.findIndex((one) => one.id === id); if (at >= 0) queue.splice(at, 1);
+  if (job) { job.stop.abort(new Error("stopped by its maker")); for (const listener of job.listeners) { listener({ kind: "failed", stopped: true, back }); listener(null); } jobs.delete(id); } erase(id); console.log(`${id}: stopped`); advance(); return back;
 }
 
 /** The page that a shared link shows to X and others; people go on to the place itself. */
@@ -78,7 +86,7 @@ function card(one) {
 }
 
 const routes = [
-  ["GET", /^\/api\/me$/, async ({ person }) => ({ me: person, bot: BOT, site: PUBLIC, canSignIn: x.canSignIn, answers: x.canAnswer || !x.canSignIn, left: Number.isFinite(LIMITS.each) ? Math.max(0, LIMITS.each - (person ? store.today(person.id) : 0)) : null, open: store.spentToday() < LIMITS.money, ...((await isOpen(busy + queue.length + 1)) ? {} : { empty: new Empty().message, opens: until() }) })],
+  ["GET", /^\/api\/me$/, async ({ person }) => ({ me: person, bot: BOT, site: PUBLIC, building: person ? store.building(person.id) : null, canSignIn: x.canSignIn, answers: x.canAnswer || !x.canSignIn, left: Number.isFinite(LIMITS.each) ? Math.max(0, LIMITS.each - (person ? store.today(person.id) : 0)) : null, open: store.spentToday() < LIMITS.money, ...((await isOpen(busy + queue.length + 1)) ? {} : { empty: new Empty().message, opens: until() }) })],
   ["GET", /^\/api\/sign-in$/, ({ url, redirect, html }) => {
     const next = /^\/anywhere\/[\w\-.,?#=&%]*$/.test(url.searchParams.get("next") ?? "") ? url.searchParams.get("next") : "/anywhere/";
     if (x.canSignIn) { const door = x.door(next); return redirect(door.url, [`state=${door.state}; HttpOnly; SameSite=Lax; Path=/api; Max-Age=600`]); } if (OPEN) throw fault(503, "Signing in is not ready yet");
@@ -90,9 +98,16 @@ const routes = [
   ["POST", /^\/api\/sign-out$/, ({ request, json }) => { store.signOut(cookie(request, "session")); return json({}, 200, { "Set-Cookie": "session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0" }); }],
   ["POST", /^\/api\/sites$/, async ({ request }) => { gently(request, 40); const { lat, lon, seen, quick, again } = await read(request), metres = (one) => Math.hypot((one.lat - lat) * 110574, (one.lon - lon) * 111320 * Math.cos((lat * Math.PI) / 180)), near = Number.isFinite(lat) && Number.isFinite(lon) ? store.near(lat, lon).filter((one) => one.state === "done" && metres(one) < Math.max(14, one.reach * 0.9)).sort((a, b) => (b.id === again) - (a.id === again) || metres(a) - metres(b)).slice(0, 2) : [], list = [...near.map(sameAs), ...(await sitesAt(lat, lon, seen, quick))]; if (offered.size > 3000) offered.clear(); for (const site of list) offered.set(site.id, site); return list.map(({ facts, ...site }) => ({ ...site, rings: site.rings.slice(0, 1) })); }],
   ["POST", /^\/api\/where$/, async ({ request, person }) => {
-    if (!person) throw fault(401, "Please sign in first"); gently(request, 10); const { wish, view, photo } = await read(request), words = String(wish ?? "").replace(/\s+/g, " ").trim(); if ([...words].length < 3 || [...words].length > 280) throw fault(400, "Say it in 3 to 280 letters");
+    if (!person) throw fault(401, "Please sign in first"); gently(request, 10); const { wish, view, photo, around = [] } = await read(request), words = String(wish ?? "").replace(/\s+/g, " ").trim(); if ([...words].length < 3 || [...words].length > 280) throw fault(400, "Say it in 3 to 280 letters");
     if (!(await isOpen(busy + queue.length + 1))) throw new Empty(); const seen = Number.isFinite(view?.lat) && Number.isFinite(view?.lon) ? { lat: Math.round(view.lat * 100) / 100, lon: Math.round(view.lon * 100) / 100, title: String(view.title ?? "").replace(/[<>\n]/g, " ").slice(0, 90) } : null;
-    return find({ wish: words, view: seen, hasPicture: !!photo }).catch((error) => { if (error instanceof Empty) throw error; console.error(`where: ${error.message}`); if (seen) return { here: true, why: "" }; throw fault(503, "No fitting place came to mind just now. Name one, or pick it on the globe."); });
+    const standing = (Array.isArray(around) ? around : []).slice(0, 24).map((id) => store.card(String(id), person.id)).filter((one) => one?.state === "done" && !one.hidden);
+    const answer = (found, list) => { const one = list[found.changes]; if (!one) return found; const { id, lat, lon } = one; return found.gone ? { gone: id, lat, lon, mine: one.by.id === person.id } : { change: id, lat, lon, title: `Changing “${short(one.wish, 44)}”`, why: found.why }; };
+    const look = async () => {
+      const found = answer(await find({ wish: words, view: seen, standing, hasPicture: !!photo }), standing); if (found.here || found.change || found.gone) return found;
+      const there = store.near(found.lat, found.lon, person.id, 0.011).filter((one) => one.state === "done" && !standing.some(({ id }) => id === one.id)).slice(-24); if (!there.length) return found; // the wish may speak of something that stands at that other place
+      const again = answer(await find({ wish: words, view: { lat: found.lat, lon: found.lon, title: found.title }, standing: there }).catch(() => ({})), there); return again.change || again.gone ? again : found;
+    };
+    return look().catch((error) => { if (error instanceof Empty) throw error; console.error(`where: ${error.message}`); if (seen) return { here: true, why: "" }; throw fault(503, "No fitting place came to mind just now. Name one, or pick it on the globe."); });
   }],
   ["POST", /^\/api\/made$/, async ({ request, person }) => {
     if (!person) throw fault(401, "Please sign in first"); gently(request, 6);
@@ -102,7 +117,7 @@ const routes = [
     if (store.today(person.id) >= LIMITS.each) throw fault(429, LIMITS.each === 1 ? "You have changed the world once today. Come back tomorrow!" : "That was enough for today. Come back tomorrow!"); if (store.spentToday() >= LIMITS.money) throw fault(503, "The world has had enough changes for today. Come back tomorrow!"); if (!(await isOpen(busy + queue.length + 1))) throw new Empty();
     const free = () => { if (store.busy(person.id)) throw fault(429, "One at a time: your other change is still being built."); if (queue.length >= LIMITS.waiting) throw fault(503, "So many people are building right now. Please try again in a few minutes."); }; free();
     const added = photo ? await develop(photo) : null, verdict = await judge({ own: added, wish: words, where: place, label: choices[0].label, choices: choices.length > 1 ? choices.map((one) => one.before ? `change what stands here, made for the wish "${one.before}"` : `${one.label}${one.mode === "add" ? ` (a spot, ${Math.round(one.reach)} m around)` : " (the building is built anew)"}`) : [], spend: () => {} }), site = choices[verdict.choice] ?? choices[0]; if (!verdict.ok) throw fault(422, verdict.why || "This wish cannot stand in public. Try another one.");
-    free(); const ground = grounds.find(({ of }) => of.includes(site.id)); if (!ground) throw fault(400, "The ground is missing"); const each = store.usual(site.mode, site.reach), usual = each * (1 + Math.ceil(Math.max(0, busy + queue.length + 1 - LIMITS.atOnce) / LIMITS.atOnce)), id = start(person, site, words, place, verdict.subject, { size: 81, step: 8, heights: ground.heights }, added ?? (site.id.startsWith("again-") ? keptPhoto(site.id.slice(6)) : null), verdict.real); return { ...store.card(id, person.id), usual };
+    free(); const ground = grounds.find(({ of }) => of.includes(site.id)); if (!ground) throw fault(400, "The ground is missing"); const each = site.id.startsWith("again-") && !verdict.real ? 240 : store.usual(site.mode, site.reach), usual = each * (1 + Math.ceil(Math.max(0, busy + queue.length + 1 - LIMITS.atOnce) / LIMITS.atOnce)), id = start(person, site, words, place, verdict.subject, { size: 81, step: 8, heights: ground.heights }, added ?? (site.id.startsWith("again-") ? keptPhoto(site.id.slice(6)) : null), verdict.real); return { ...store.card(id, person.id), usual };
   }],
   ["GET", /^\/api\/made$/, ({ url, person }) => { const [lat, lon] = ["lat", "lon"].map((key) => Number(url.searchParams.get(key))); if (!Number.isFinite(lat) || !Number.isFinite(lon)) throw fault(400, "Where?"); return store.near(lat, lon, person?.id); }],
   ["GET", /^\/api\/world$/, () => ({ made: store.everywhere(), ...store.summary() })],
@@ -119,6 +134,7 @@ const routes = [
     for (const news of job.news) send(news); if (job.mesh) send({ kind: "mesh", mesh: job.mesh, standing: null, rough: !job.stands, covers: job.covers }); job.listeners.add(send); const alive = setInterval(() => response.write("\n"), 25000); response.on("close", () => { clearInterval(alive); job.listeners.delete(send); }); return null; // an empty line now and then, so that nobody on the way hangs up
   }],
   ["POST", /^\/api\/made\/([a-z0-9]{6,16})\/like$/, ({ match, person, request }) => { if (!person) throw fault(401, "Please sign in first"); gently(request, 60); return store.like(match[1], person.id); }],
+  ["DELETE", /^\/api\/made\/([a-z0-9]{6,16})\/build$/, ({ match, person }) => { if (!person) throw fault(401, "Please sign in first"); const back = halt(match[1], person.id); if (!back) throw fault(409, "It is not being built any more."); return { back }; }],
   ["DELETE", /^\/api\/made\/([a-z0-9]{6,16})$/, ({ match, person }) => { if (!person) throw fault(401, "Please sign in first"); if (!store.remove(match[1], person.id)) throw fault(403, "Only its maker can take it back, once it is finished"); erase(match[1]); return {}; }],
   ["GET", /^\/anywhere\/made\/([a-z0-9]{6,16})$/, ({ match, html, redirect }) => { const one = store.card(match[1]); return one ? html(card(one)) : redirect("/anywhere/"); }],
 ];

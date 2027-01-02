@@ -1,5 +1,5 @@
 // Before anything is built: the right photographs, and a plan of what stands where. What is wrong here stays wrong, so this is where care pays.
-import { fail } from "./purse.js";
+import { fail, within } from "./purse.js";
 import { openImage, searchImages, searchWeb } from "./research.js";
 
 const AGENT = "building-sketcher/0.1 (automated reader)", clean = (text) => String(text ?? "").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
@@ -7,7 +7,7 @@ const soon = (promise, time, otherwise) => Promise.race([promise, new Promise((r
 
 /** One question to a model that can see. Gives the JSON it answers with. */
 export async function ask({ model, system, content, effort = "medium", most = 12000, time = 150000, spend = () => {}, order, mend = true }) {
-  const response = await fetch("https://openrouter.ai/api/v1/chat/completions", { method: "POST", headers: { Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`, "Content-Type": "application/json" }, signal: AbortSignal.timeout(time),
+  const response = await fetch("https://openrouter.ai/api/v1/chat/completions", { method: "POST", headers: { Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`, "Content-Type": "application/json" }, signal: within(time),
     body: JSON.stringify({ model, max_tokens: most, usage: { include: true }, reasoning: { effort }, ...(order && { provider: { order } }), messages: [{ role: "system", content: system }, { role: "user", content }] }) });
   const answer = await response.json(), bad = answer.error ?? answer.choices?.[0]?.error; if (bad) fail(bad); spend(answer.usage?.cost ?? 0, answer.usage);
   const text = answer.choices?.[0]?.message?.content ?? "", from = text.indexOf("{"), to = text.lastIndexOf("}"); if (from < 0) throw new Error(`No answer came back (${answer.choices?.[0]?.finish_reason})`);
@@ -19,12 +19,12 @@ export const see = (data) => ({ type: "image_url", image_url: { url: `data:image
 /** Photographs that people took right there, from Wikimedia Commons, with the spot they stood on if it is known. */
 async function around({ lat, lon, reach }) {
   const url = `https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=geosearch&ggscoord=${lat.toFixed(5)}|${lon.toFixed(5)}&ggsradius=${Math.round(Math.min(900, Math.max(90, reach * 1.7)))}&ggsnamespace=6&ggslimit=60&prop=imageinfo|coordinates&iiprop=url|extmetadata|size|mime&iiurlwidth=400&colimit=60`;
-  const found = await (await fetch(url, { headers: { "User-Agent": AGENT }, signal: AbortSignal.timeout(15000) })).json(); return Object.values(found.query?.pages ?? {}).map(commons).filter(Boolean);
+  const found = await (await fetch(url, { headers: { "User-Agent": AGENT }, signal: within(15000) })).json(); return Object.values(found.query?.pages ?? {}).map(commons).filter(Boolean);
 }
 /** And those that carry its name. */
 async function named(words) {
   const url = `https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=20&gsrsearch=${encodeURIComponent(`${words} filetype:bitmap`)}&prop=imageinfo|coordinates&iiprop=url|extmetadata|size|mime&iiurlwidth=400&colimit=20`;
-  const found = await (await fetch(url, { headers: { "User-Agent": AGENT }, signal: AbortSignal.timeout(15000) })).json(); return Object.values(found.query?.pages ?? {}).sort((a, b) => a.index - b.index).map(commons).filter(Boolean);
+  const found = await (await fetch(url, { headers: { "User-Agent": AGENT }, signal: within(15000) })).json(); return Object.values(found.query?.pages ?? {}).sort((a, b) => a.index - b.index).map(commons).filter(Boolean);
 }
 /** Long names find nothing there, so shorter ones are tried as well. */
 async function names(site, words, where = "") {

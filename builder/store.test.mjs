@@ -27,3 +27,8 @@ test("an empty AI budget is recognised, other trouble is not", async () => {
   let left = 2; const key = createServer((q, s) => { q.resume(); s.end(JSON.stringify({ data: { limit_remaining: left, effective_budget: { resets_at: "2027-01-03T00:00:00Z" } } })); }); await new Promise((done) => key.listen(0, "127.0.0.1", done)); process.env.KEY_URL = `http://127.0.0.1:${key.address().port}`;
   assert.equal(await isOpen(1), true); assert.equal(await isOpen(2), false, "two would not fit"); assert.throws(() => fail({ code: 429, message: "slow down" }), /slow down/); assert.throws(() => fail({ code: 402, message: "Insufficient credits" }), Empty); assert.equal(await isOpen(1), false, "closed for a while"); key.close();
 });
+test("a build can be stopped by its maker only, and what made room for it stands again", () => {
+  const store = fresh(); for (const id of ["a", "b"]) store.signIn({ id, handle: id, name: id }); const old = store.begin("a", site(), "snowman", "Town"); store.stand(old); store.finish(old, { state: "done" });
+  const one = store.begin("b", site(), "billboard", "Town"); assert.equal(store.building("b").id, one); store.stand(one); assert.deepEqual(store.near(10, 20).map((m) => m.wish), ["billboard"]); assert.equal(store.stop(one, "a"), null); assert.deepEqual(store.stop(one, "b"), [old]);
+  assert.deepEqual(store.near(10, 20).map((m) => m.wish), ["snowman"]); assert.equal(store.card(one), undefined); assert.equal(store.building("b"), null); assert.equal(store.busy("b"), false); assert.equal(store.stop(old, "a"), null);
+});
