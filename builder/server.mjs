@@ -6,6 +6,7 @@ import { createServer } from "node:http";
 import { gzipSync } from "node:zlib";
 import { build } from "./agent.js";
 import { shrink, warmUp } from "./darkroom.js";
+import { find } from "./find.js";
 import { judge } from "./judge.js";
 import { pack } from "./pack.js";
 import { Empty, isOpen, until } from "./purse.js";
@@ -88,6 +89,11 @@ const routes = [
   ["DELETE", /^\/api\/me$/, ({ person, json }) => { if (!person) throw fault(401, "Please sign in first"); const gone = store.forget(person.id); if (!gone) throw fault(409, "Something of yours is still being built. Please try again in a few minutes."); gone.forEach(erase); return json({}, 200, { "Set-Cookie": "session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0" }); }],
   ["POST", /^\/api\/sign-out$/, ({ request, json }) => { store.signOut(cookie(request, "session")); return json({}, 200, { "Set-Cookie": "session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0" }); }],
   ["POST", /^\/api\/sites$/, async ({ request }) => { gently(request, 40); const { lat, lon, seen, quick, again } = await read(request), metres = (one) => Math.hypot((one.lat - lat) * 110574, (one.lon - lon) * 111320 * Math.cos((lat * Math.PI) / 180)), near = Number.isFinite(lat) && Number.isFinite(lon) ? store.near(lat, lon).filter((one) => one.state === "done" && metres(one) < Math.max(14, one.reach * 0.9)).sort((a, b) => (b.id === again) - (a.id === again) || metres(a) - metres(b)).slice(0, 2) : [], list = [...near.map(sameAs), ...(await sitesAt(lat, lon, seen, quick))]; if (offered.size > 3000) offered.clear(); for (const site of list) offered.set(site.id, site); return list.map(({ facts, ...site }) => ({ ...site, rings: site.rings.slice(0, 1) })); }],
+  ["POST", /^\/api\/where$/, async ({ request, person }) => {
+    if (!person) throw fault(401, "Please sign in first"); gently(request, 10); const { wish, view, photo } = await read(request), words = String(wish ?? "").replace(/\s+/g, " ").trim(); if ([...words].length < 3 || [...words].length > 280) throw fault(400, "Say it in 3 to 280 letters");
+    if (!(await isOpen(busy + queue.length + 1))) throw new Empty(); const seen = Number.isFinite(view?.lat) && Number.isFinite(view?.lon) ? { lat: Math.round(view.lat * 100) / 100, lon: Math.round(view.lon * 100) / 100, title: String(view.title ?? "").replace(/[<>\n]/g, " ").slice(0, 90) } : null;
+    return find({ wish: words, view: seen, hasPicture: !!photo }).catch((error) => { if (error instanceof Empty) throw error; console.error(`where: ${error.message}`); if (seen) return { here: true, why: "" }; throw fault(503, "No fitting place came to mind just now. Name one, or pick it on the globe."); });
+  }],
   ["POST", /^\/api\/made$/, async ({ request, person }) => {
     if (!person) throw fault(401, "Please sign in first"); gently(request, 6);
     const { site: key, could = [], wish, where, grounds = [], photo } = await read(request), choices = (key ? [key] : could.slice(0, 8)).map((one) => offered.get(one)).filter(Boolean), words = String(wish ?? "").replace(/\s+/g, " ").trim(), place = String(where ?? "").replace(/[<>\n]/g, " ").slice(0, 90);

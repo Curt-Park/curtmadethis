@@ -94,8 +94,8 @@ export async function sitesAt(lat, lon, seen = {}, quick = false) {
   if (quick) return out;
   const bigger = (async () => { // a castle or a monastery that the building belongs to; the big map is slow, so it only gets a moment
     const local = metresFrom(lat, lon), hits = (await survey(lat, lon, 25)).map((one) => ({ one, ring: join(one.lines).map((ring) => ring.map(local)).find((ring) => ring.length > 3 && inside(ring, 0, 0)) })).filter(({ one, ring }) => ring && one.tags.historic && size(ring) < 200000).sort((a, b) => size(b.ring) - size(a.ring));
-    if (!hits.length || (out[0].mode === "replace" && size(hits[0].ring) < 5 * out[0].reach ** 2)) return []; const all = await survey(lat, lon, Math.max(...hits[0].ring.map((p) => Math.hypot(...p))) + 20), found = describe(all, hits[0].one.id); return [{ id: `big-${hits[0].one.id.replace("/", "-")}`, mode: "replace", label: `All of ${found.title || "it"}`, ...found }];
+    const own = seen.building ? size(line(seen.building.ring).map(local)) : 0; if (!hits.length || size(hits[0].ring) < own * 1.3) return []; const all = await survey(lat, lon, Math.max(...hits[0].ring.map((p) => Math.hypot(...p))) + 20), found = describe(all, hits[0].one.id); return [{ id: `big-${hits[0].one.id.replace("/", "-")}`, mode: "replace", label: `All of ${found.title || "it"}`, ...found }];
   })().catch(() => []);
-  const more = (await Promise.race([bigger, new Promise((resolve) => setTimeout(resolve, 3500, []))])).filter((one) => one.reach < 330);
+  const more = (await Promise.race([bigger, new Promise((resolve) => setTimeout(resolve, 9000, []))])).filter((one) => one.reach < 330);
   return out[0].mode === "replace" ? [out[0], ...more, ...out.slice(1)] : [...more, ...out];
 }

@@ -5,8 +5,7 @@
 /* The line to write in. Its border is light that slowly moves. */
 #wish, #job { position: fixed; z-index: 4; left: 50%; bottom: calc(max(16px, env(safe-area-inset-bottom)) + 58px); translate: -50% 0; width: min(460px, 44vw); border-radius: 29px; padding: 3px; background: var(--glow); animation: turn 9s linear infinite; box-shadow: 0 8px 26px #0004; transition: width .3s cubic-bezier(.3, 1.3, .5, 1), opacity .5s, visibility .5s; }
 #wish::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--glow); filter: blur(16px); opacity: .6; transition: opacity .3s; }
-#wish { opacity: 0; visibility: hidden; }
-[data-view=place] #wish { opacity: 1; visibility: visible; }
+[data-view=globe] #wish, [data-view=globe] #job { bottom: max(26px, env(safe-area-inset-bottom)); }
 [data-wish=open] #wish { width: min(520px, 50vw); }
 [data-wish=open] #wish::before, #wish:hover::before { opacity: .95; }
 #wish .more, #wish .line { background: #fff; }
@@ -81,7 +80,7 @@
 .buttons .x { background: #111; color: #fff; }
 .buttons .x:hover { background: #333; }
 .set { font-size: 14px; color: #2c7a4b; }
-[data-view=place][data-job=building] #wish:not(:focus-within), [data-view=place][data-job=done] #wish { opacity: 0; visibility: hidden; }
+[data-job=building] #wish:not(:focus-within), [data-job=done] #wish { opacity: 0; visibility: hidden; }
 
 /* Who made it. */
 #made { position: fixed; z-index: 3; left: 16px; top: 84px; width: min(340px, calc(100vw - 32px)); max-height: calc(100vh - 190px); overflow: auto; padding: 18px; border-radius: 24px; background: #fff; box-shadow: 0 1px 2px #0003, 0 12px 40px #0004; animation: land .4s cubic-bezier(.2, 1.3, .4, 1); }
@@ -141,6 +140,7 @@
 
 /* What people built lately, beside the globe where there is room, and in one line below it where there is not. */
 #world { position: fixed; z-index: 2; left: 50%; bottom: max(26px, env(safe-area-inset-bottom)); translate: -50% 0; display: flex; align-items: center; gap: 12px; width: min(420px, calc(100vw - 32px)); min-height: 58px; padding: 8px 20px 8px 9px; border: 0; border-radius: 29px; background: #fffffff2; box-shadow: 0 8px 30px #0006; text-align: left; cursor: pointer; transition: opacity .4s, visibility .4s; }
+[data-view=globe] #world { bottom: calc(max(26px, env(safe-area-inset-bottom)) + 70px); } [data-wish=open] #world { opacity: 0; visibility: hidden; }
 #world .sparks { margin-left: 9px; }
 #world .words { animation: appear .5s; }
 [data-view=place] #world, [data-view=place] #lately { opacity: 0; visibility: hidden; }
@@ -172,6 +172,7 @@ body:not(.lively) #lately { opacity: 0; visibility: hidden; }
   [data-view=place] #title { bottom: 108px; max-width: calc(100vw - 230px); }
   [data-wish=open] #camera, [data-wish=open] #title, [data-card=open] #camera, [data-view=place][data-job=building] #camera, [data-view=place][data-job=building] #title { opacity: 0; visibility: hidden; transition: opacity .2s, visibility .2s; }
   #made { top: auto; left: 10px; bottom: 104px; width: calc(100vw - 20px); max-height: 56vh; }
-  #world { bottom: 44px; }
+  [data-view=globe] #wish, [data-view=globe] #job { bottom: calc(max(38px, env(safe-area-inset-bottom) + 30px) + var(--keys)); }
+  [data-view=globe] #world { bottom: 108px; }
 }
 @media (prefers-reduced-motion: reduce) { #wish, #job, .spark, .badge.building, #made, .pin .body, .late { animation: none !important; } }

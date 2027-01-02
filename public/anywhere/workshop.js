@@ -2,7 +2,7 @@
 import { inside, Made, unpack } from "./made.js";
 import { Pins } from "./pins.js";
 
-const HINTS = ["Build anything here with words", "Put a golden statue of a sleepy cat here", "Turn this into a castle with five towers", "Open a Christmas market, with snow", "Paint the football pitch blue", "Put my photo on a big screen", "Add a big screen that says GOOD MORNING", "Plant cherry trees along this street", "Drop a whale made of glass"];
+const HINTS = ["Build anything with words", "A dragon asleep on a castle", "A whale that swims through the sky", "Put a golden statue of a sleepy cat here", "Turn this into a castle with five towers", "Open a Christmas market, with snow", "Paint the football pitch blue", "Put my photo on a big screen", "Add a big screen that says GOOD MORNING", "Plant cherry trees along this street", "Drop a whale made of glass"];
 const DOING = { plan: "Studying the photographs and drawing the plan", draft: "Building it after the plan", search_web: "Reading about it", search_images: "Looking for photographs", open_page: "Reading about it", view_image: "Looking at photographs", look: "Walking around it", look_closely: "Looking closely", write_model: "Building it anew", edit_model: "Working on the details", calculate: "Measuring", critic: "Looking at it with fresh eyes" };
 const LONG = 120, JOB = "anywhere-job", DRAFT = "anywhere-draft", $ = (id) => document.getElementById(id), still = matchMedia("(prefers-reduced-motion: reduce)");
 const SPARK = '<svg class="spark" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3c1 5.4 2.6 7 8 8-5.4 1-7 2.6-8 8-1-5.4-2.6-7-8-8 5.4-1 7-2.6 8-8Z"/><path d="M19 1.5c.4 2.200 1.100 2.900 3.300 3.300-2.200.4-2.900 1.100-3.300 3.300-.4-2.200-1.100-2.900-3.300-3.300 2.200-.4 2.900-1.100 3.300-3.300Z"/></svg>';
@@ -28,7 +28,7 @@ export class Workshop {
   constructor({ me, globe, visit, say, wanted, mine }) {
     Object.assign(this, { globe, visit, say, mine, rules: me, me: me.me, wanted: wanted.get("made") });
     this.pins = new Pins(globe, (one) => this.#goTo(one), face); this.#draw(); this.#world(); this.#remember();
-    if (wanted.has("resume")) { const draft = store.get(sessionStorage, DRAFT); store.set(sessionStorage, DRAFT, null); if (draft) { this.draft = draft; visit(draft.lon, draft.lat, { fly: false, share: !draft.mine, mine: draft.mine }); } }
+    if (wanted.has("resume")) { const draft = store.get(sessionStorage, DRAFT); store.set(sessionStorage, DRAFT, null); if (draft && !draft.spot) { this.open(); $("say").value = draft.wish; this.#grow(); if (draft.photo) this.#attach(draft.photo); this.#note("You are in. Ready to build?"); } else if (draft) { this.draft = draft; visit(draft.lon, draft.lat, { fly: false, share: !draft.mine, mine: draft.mine }); } }
     setInterval(() => this.#tick(), 1000); setInterval(() => { if (!document.hidden && document.body.dataset.view === "globe") this.#world(); }, 45000);
   }
 
@@ -37,12 +37,12 @@ export class Workshop {
   /** The 3D view shows a place, maybe a new one. */
   async arrive(place) {
     if (this.place !== place) { place.addEventListener("built", ({ detail }) => this.#again(detail)); place.addEventListener("frame", () => this.#follow()); this.#taps(place); }
-    this.place = place; this.close(); this.#card(null); if (this.here === place.id) return; this.here = place.id;
+    const wasAsking = this.asking; this.place = place; this.close(); this.#card(null); if (this.here === place.id) return; this.here = place.id;
     for (const [id, { stop }] of this.watched) if (id !== this.job?.id) { stop.abort(); this.watched.delete(id); }
     this.made?.forget(); this.made = new Made(place); this.things.clear(); for (const badge of this.badges.values()) badge.remove(); this.badges.clear();
     const { here } = this, draft = this.draft, wanted = this.wanted; this.draft = this.wanted = null;
-    if (!draft && document.activeElement === $("say")) this.open(); // somebody was quicker than the page
-    if (draft) { this.open(this.made.at(...draft.spot)); $("say").value = draft.wish; this.#grow(); if (draft.photo) this.#attach(draft.photo); this.#note("You are in. Ready to build?"); }
+    if (!draft && (wasAsking || document.activeElement === $("say"))) { this.open(); this.pointed = wasAsking; } // somebody was quicker than the page, or picked the spot on the globe
+    if (draft) { this.open(this.made.at(...draft.spot)); $("say").value = draft.wish; this.#grow(); if (draft.photo) this.#attach(draft.photo); if (draft.found) this.#soon(draft.found); else { this.pointed = true; this.#note("You are in. Ready to build?"); } }
     const list = await api(`made?lat=${place.lat.toFixed(2)}&lon=${place.lon.toFixed(2)}`).catch(() => []); if (this.here !== here) return;
     await Promise.all(list.map((one) => this.#add(one)));
     if (wanted && this.here === here) { const one = this.things.get(wanted)?.one ?? await api(`made/${wanted}`).catch(() => null); if (one && this.here === here) { if (!this.things.has(one.id)) { const now = this.#sameSpot(one); await this.#add(one); if (now) this.#take(now.one.id); } this.see(one.id); } }
@@ -111,7 +111,7 @@ export class Workshop {
   // ---- the line to write in ----
 
   #draw() {
-    const hint = el("span", { className: "hint", ariaHidden: "true" }, HINTS[0]), say = el("textarea", { id: "say", rows: 1, maxLength: 280, ariaLabel: "Say what should stand here, and AI builds it", enterkeyhint: "send", on: { focus: () => this.open(), input: () => this.#grow(), keydown: (event) => { if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); $("wish").requestSubmit(); } } } });
+    const hint = el("span", { className: "hint", ariaHidden: "true" }, HINTS[0]), say = el("textarea", { id: "say", rows: 1, maxLength: 280, ariaLabel: "Say what should stand here, and AI builds it", enterkeyhint: "send", on: { focus: () => this.open(), input: () => { this.#hold(); this.#grow(); }, keydown: (event) => { if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); $("wish").requestSubmit(); } } } });
     this.hint = hint;
     document.body.append(
       el("form", { id: "wish", on: { submit: (event) => { event.preventDefault(); this.#build(); } } },
@@ -153,13 +153,13 @@ export class Workshop {
   }
 
   open(at, again) {
-    if (this.asking && !at) return; if (!this.made) return; this.#card(null); this.asking = true; document.body.dataset.wish = "open"; this.#note("", !!this.rules.empty); this.#ask_again();
+    if (this.asking && !at) return; const onGlobe = document.body.dataset.view !== "place"; if (!onGlobe && !this.made) return; this.#card(null); this.asking = true; this.pointed = !!again; clearInterval(this.counting); document.body.dataset.wish = "open"; this.#note("", !!this.rules.empty); this.#ask_again(); document.querySelector("#wish .ask").replaceChildren(...(onGlobe ? [el("b", {}, "Anything, anywhere."), " Name a place, or let the AI find one"] : [el("b", {}, "Tap the spot you mean"), " in the view, or name another place"])); if (onGlobe) { $("means").replaceChildren(); return; }
     /* the middle of the view: what was searched for */ const { target } = this.place.controls, point = at ?? [target.x, target.z]; if (!point) return; this.#pick(...point, again);
     if (this.place.distance > 420 && !again) this.made.show({ ...this.#round(...point, 4) }, 0, 1.4, 300); // near enough to see what is meant
   }
   /** A little circle as a site. */
   #round(x, z, reach) { const [lon, lat] = this.made.back(x, z); return { lat, lon, mode: "add", reach, rings: [Array.from({ length: 24 }, (_, i) => this.made.back(x + Math.sin((i / 24) * Math.PI * 2) * reach, z - Math.cos((i / 24) * Math.PI * 2) * reach))] }; }
-  close() { if (!this.asking) return; this.asking = false; this.turn++; delete document.body.dataset.wish; $("say").blur(); this.made?.mark(null); this.spot = this.chosen = null; this.sites = []; }
+  close() { clearInterval(this.counting); if (!this.asking) return; this.asking = false; this.turn++; delete document.body.dataset.wish; $("say").blur(); this.made?.mark(null); this.spot = this.chosen = null; this.sites = []; }
 
   /** Points at a spot: the page tells at once what it knows, the builders add the bigger things around it. */
   async #pick(x, z, again) {
@@ -171,7 +171,7 @@ export class Workshop {
   }
   #mark() { const site = this.chosen ?? this.sites.find(({ mode }) => mode === "replace") ?? this.sites.find(({ reach }) => reach === 9); if (site) this.made.mark(site); }
   #means() {
-    const chip = (text, site) => el("button", { type: "button", ariaPressed: String((this.chosen?.id ?? null) === (site?.id ?? null)), title: text, on: { click: () => { this.chosen = site; this.#means(); this.#mark(); if (site) this.made.show(site, 0, 1.2, site.mode === "add" ? 60 : 0); } } }, site ? "" : el("span", { html: SPARK, className: "sparks" }), cut(text, 30));
+    const chip = (text, site) => el("button", { type: "button", ariaPressed: String((this.chosen?.id ?? null) === (site?.id ?? null)), title: text, on: { click: () => { this.#hold(); this.pointed = true; this.chosen = site; this.#means(); this.#mark(); if (site) this.made.show(site, 0, 1.2, site.mode === "add" ? 60 : 0); } } }, site ? "" : el("span", { html: SPARK, className: "sparks" }), cut(text, 30));
     $("means").replaceChildren(chip("AI picks the size"), ...this.sites.map((site) => chip(site.label, site)));
   }
   /** While something is being asked for, a tap in the view picks the spot. */
@@ -180,7 +180,7 @@ export class Workshop {
     canvas.addEventListener("pointerdown", ({ clientX, clientY, button, isPrimary }) => { down = isPrimary && !button ? [clientX, clientY, performance.now()] : null; });
     canvas.addEventListener("pointerup", ({ clientX, clientY }) => {
       if (!down || Math.hypot(clientX - down[0], clientY - down[1]) > 7 || performance.now() - down[2] > 600) return; const point = this.made?.spot(clientX, clientY); if (!point) return;
-      if (this.asking) return this.#pick(...point);
+      if (this.asking) { this.#hold(); this.pointed = true; return this.#pick(...point); }
       const hit = [...this.things.values()].filter(({ one, parts }) => parts && inside(this.made.ring(one), ...point)).sort((a, b) => a.one.reach - b.one.reach)[0]; if (hit) this.see(hit.one.id, false); else this.#card(null);
     });
   }
@@ -192,15 +192,31 @@ export class Workshop {
     const wish = $("say").value.replace(/\s+/g, " ").trim(); if (!this.asking) { $("say").focus(); return; }
     if ([...wish].length < 3) { this.#note("Say in a few words what should be here."); return $("say").focus(); }
     if (this.rules.empty) { await this.#ask_again(); if (this.rules.empty) return this.#note(this.#empty(), true); }
-    if (!this.me) { store.set(sessionStorage, DRAFT, { photo: this.photo, wish, spot: this.spot, lon: this.place.lon, lat: this.place.lat, mine: this.mine() }); location.href = "/api/sign-in?next=/anywhere/?resume"; return; }
+    const onGlobe = document.body.dataset.view !== "place"; clearInterval(this.counting);
+    if (!this.me) { store.set(sessionStorage, DRAFT, { photo: this.photo, wish, ...(!onGlobe && { spot: this.spot, lon: this.place.lon, lat: this.place.lat, mine: this.mine() }) }); location.href = "/api/sign-in?next=/anywhere/?resume"; return; }
     if (this.job?.state === "building") return this.#note("One at a time: your other change is still being built.", true);
-    if (!this.sites.length) return this.#note("One moment, still looking at the spot…");
-    if (this.sending) return; this.sending = true; $("wish").classList.add("sending"); this.#note("Reading your wish…");
+    if (this.sending) return; if (!this.pointed) { if (!(await this.#find(wish, onGlobe))) return; }
+    if (!this.sites.length) return this.#note("One moment, still looking at the spot…"); this.sending = true; $("wish").classList.add("sending"); this.#note("Reading your wish…");
     try {
       const one = await api("made", { site: this.chosen?.id, could: this.sites.map(({ id }) => id), wish, where: $("title").textContent, grounds: this.#grounds(), photo: this.photo ?? undefined }), { usual, ...rest } = one; if (this.rules.left) this.rules.left--;
       $("say").value = ""; this.#attach(null); this.#grow(); this.close(); this.#setJob({ ...rest, usual, state: "building", line: "Looking for photographs" }); await this.#add(rest); this.made.show(rest, rest.mode === "replace" ? 20 : 4);
     } catch (error) { if (error.status === 401) this.me = null; this.#note(error.message, true); } finally { this.sending = false; $("wish").classList.remove("sending"); }
   }
+
+  /** No spot was pointed at: the AI knows where such a thing belongs. True if that is right here. */
+  async #find(wish, onGlobe) {
+    this.sending = true; $("wish").classList.add("sending"); this.#note("Finding the right place for it…"); let found;
+    try { found = await api("where", { wish, photo: !!this.photo, view: onGlobe ? null : { lat: this.place.lat, lon: this.place.lon, title: $("title").textContent } }); } catch (error) { if (error.status === 401) this.me = null; this.#note(error.message, true); return false; } finally { this.sending = false; $("wish").classList.remove("sending"); }
+    if (!this.asking || $("say").value.replace(/\s+/g, " ").trim() !== wish) return false; if (found.here && !onGlobe) return (this.pointed = true);
+    this.draft = { wish, photo: this.photo, spot: [found.lon, found.lat], found }; this.close(); this.here = null; this.visit(found.lon, found.lat); this.say(found.title ? `Off to ${found.title}` : "Off we go", 9); return false;
+  }
+  /** At the place that the AI has found: a few seconds to say no, then it begins. */
+  #soon(found) {
+    let left = 9; this.say(""); const wait = el("button", { type: "button", className: "link", on: { click: () => { this.#hold(); this.pointed = true; this.#note("Take your time: tap the spot you mean, then press Build it."); } } }, "Wait");
+    const tell = () => { if (!this.asking) return clearInterval(this.counting); if (!this.sites.length && left < 4) left = 4; /* the map may be slow */ if (left <= 0) { clearInterval(this.counting); this.pointed = true; this.#build(); return; } this.#note([el("b", {}, `${found.title || "Here"}. `), found.why, el("br"), `The builders start in ${left} s. `, wait]); left--; };
+    clearInterval(this.counting); tell(); this.counting = setInterval(tell, 1000);
+  }
+  #hold() { if (this.counting) { clearInterval(this.counting); this.counting = null; this.#note(""); } }
 
   // ---- while it is being built ----
 
@@ -266,7 +282,7 @@ export class Workshop {
     const cards = latest.slice(0, 9).map((one) => el("button", { type: "button", className: "late", on: { click: () => this.#goTo(one), pointerenter: () => this.pins.show(one.id) } }, face(one.by), el("span", { className: "words" }, el("b", {}, one.by.name), el("span", { className: "quote" }, `“${cut(one.wish, 90)}”`), el("small", {}, [one.place && cut(one.place, 34), ago(one.finished ?? one.asked), one.likes ? `${one.likes} ♥` : ""].filter(Boolean).join(" · "))), el("img", { src: `/api/made/${one.id}/thumb.jpg`, alt: "", loading: "lazy", on: { error: ({ target }) => target.remove() } })));
     const stack = el("div", { className: "stack" }); lately.replaceChildren(el("p", { className: "sum" }, el("b", {}, String(changes)), ` ${changes === 1 ? "thing" : "things"} built with words`, el("br"), `by ${people} ${people === 1 ? "person" : "people"}`), stack);
     const tell = () => {
-      if (document.hidden) return; const one = latest[turn % Math.max(1, cards.length)]; if (!one) { box.replaceChildren(el("span", { html: SPARK, className: "sparks" }), el("span", { className: "words" }, el("b", {}, "Nobody has changed the world yet"), el("span", {}, "Pick a place, say what should stand there"))); box.onclick = null; return; }
+      if (document.hidden) return; const one = latest[turn % Math.max(1, cards.length)]; if (!one) { box.replaceChildren(el("span", { html: SPARK, className: "sparks" }), el("span", { className: "words" }, el("b", {}, "Nobody has changed the world yet"), el("span", {}, "Say what should stand where"))); box.onclick = null; return; }
       box.replaceChildren(face(one.by), el("span", { className: "words" }, el("b", {}, `“${cut(one.wish, 60)}”`), el("span", {}, `${one.place ? `${cut(one.place, 30)} · ` : ""}${say} so far`))); box.onclick = () => this.#goTo(one);
       const three = [0, 1, 2].filter((k) => k < cards.length).map((k) => cards[(turn + k) % cards.length]); stack.replaceChildren(...three); if (!lately.matches(":hover")) this.pins.show(one.id); if (document.body.dataset.view === "globe" && !this.asking) this.globe.turnTo(one.lon, one.lat); turn++;
     };
